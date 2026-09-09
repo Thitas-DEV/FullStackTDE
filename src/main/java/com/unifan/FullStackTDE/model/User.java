@@ -3,9 +3,9 @@ package com.unifan.FullStackTDE.model;
 import java.util.Collection;
 import java.util.List;
 
-import javax.security.auth.Subject;
 
-import org.hibernate.annotations.ManyToAny;
+
+
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -67,7 +67,7 @@ public class User implements UserDetails {
     )
     private List<Course> courses;
 
-    @ManyToAny 
+    @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable (
         name = "user_subjects",
         joinColumns = @JoinColumn(name = "user_id"),
@@ -75,8 +75,8 @@ public class User implements UserDetails {
     )
     private List<Subject> subjects;
 
-    @OneToMany(mappedBy = "usuario", fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    private List<Question> questoesCriadas;
+    @OneToMany(mappedBy = "author", fetch = FetchType.LAZY, cascade = CascadeType.ALL)
+    private List<Question> createdQuestions;
 
 
 

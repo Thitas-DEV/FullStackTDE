@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 public class ExamQuestion {
 
     @EmbeddedId
+    @Builder.Default
     private ExamQuestionId id = new ExamQuestionId();
 
     @ManyToOne(fetch = FetchType.LAZY)
