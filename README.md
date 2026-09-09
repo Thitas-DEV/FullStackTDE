@@ -118,6 +118,4 @@ src/main/java/com/unifan/FullStackTDE/
 
 ---
 
-<div align="center">
-  Feito com ☕ e muito código.
-</div>
+
