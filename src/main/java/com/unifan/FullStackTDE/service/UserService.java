@@ -4,6 +4,7 @@ import com.unifan.FullStackTDE.dto.UserResponseDTO;
 import com.unifan.FullStackTDE.dto.UserUpdateDTO;
 import com.unifan.FullStackTDE.model.Role;
 import com.unifan.FullStackTDE.model.User;
+import com.unifan.FullStackTDE.model.enums.UserRole;
 import com.unifan.FullStackTDE.repository.ExamRepository;
 import com.unifan.FullStackTDE.repository.QuestionRepository;
 import com.unifan.FullStackTDE.repository.RoleRepository;
@@ -46,7 +47,7 @@ public class UserService {
             throw new RuntimeException("Email already in use");
         }
         Role role = roleRepository.findById(roleId).orElseThrow(() -> new RuntimeException("Role not found"));
-        user.setRole(role);
+        user.setRole(UserRole.valueOf(role.getName()));
         user.setPassword(passwordEncoder.encode(user.getPassword()));
         return toDTO(userRepository.save(user));
     }
@@ -80,7 +81,7 @@ public class UserService {
 
         if (isAdmin && dto.getRoleId() != null) {
             Role role = roleRepository.findById(dto.getRoleId()).orElseThrow(() -> new RuntimeException("Role not found"));
-            user.setRole(role);
+            user.setRole(UserRole.valueOf(role.getName()));
         }
 
         return toDTO(userRepository.save(user));
@@ -106,7 +107,7 @@ public class UserService {
                 .id(user.getId())
                 .name(user.getName())
                 .email(user.getEmail())
-                .roleName(user.getRole() != null ? user.getRole().getName() : null)
+                .roleName(user.getRole() != null ? user.getRole().name() : null)
                 .build();
     }
 }

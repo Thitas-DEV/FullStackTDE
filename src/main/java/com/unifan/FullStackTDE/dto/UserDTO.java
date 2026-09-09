@@ -13,7 +13,7 @@ public record UserDTO(
             user.getId(), 
             user.getEmail(), 
             user.getName(), 
-            user.getRole() != null ? user.getRole().getName() : null
+            user.getRole() != null ? user.getRole().name() : null
         );
     }
 }

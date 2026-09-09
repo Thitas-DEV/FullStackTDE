@@ -4,6 +4,7 @@ import com.unifan.FullStackTDE.dto.AuthDTO;
 import com.unifan.FullStackTDE.dto.RegisterDTO;
 import com.unifan.FullStackTDE.model.Role;
 import com.unifan.FullStackTDE.model.User;
+import com.unifan.FullStackTDE.model.enums.UserRole;
 import com.unifan.FullStackTDE.repository.RoleRepository;
 import com.unifan.FullStackTDE.repository.UserRepository;
 import com.unifan.FullStackTDE.security.TokenService;
@@ -70,7 +71,7 @@ public class AuthController {
         user.setName(data.getName());
         user.setEmail(data.getEmail());
         user.setPassword(passwordEncoder.encode(data.getPassword()));
-        user.setRole(role);
+        user.setRole(UserRole.valueOf(role.getName()));
 
         userRepository.save(user);
 
