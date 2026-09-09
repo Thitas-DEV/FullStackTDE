@@ -1,14 +1,19 @@
 package com.unifan.FullStackTDE.dto;
 
 import com.unifan.FullStackTDE.model.User;
-import com.unifan.FullStackTDE.model.enums.UserRole;
 
-public record UserDTO(Long id,
+public record UserDTO(
+    Integer id,
     String email,
-    String nome,
-    UserRole tipo
+    String name,
+    String type
 ) {
     public UserDTO(User user) {
-        this(user.getId(), user.getEmail(), user.getNome(), user.getRole());
+        this(
+            user.getId(), 
+            user.getEmail(), 
+            user.getName(), 
+            user.getRole() != null ? user.getRole().getName() : null
+        );
     }
 }

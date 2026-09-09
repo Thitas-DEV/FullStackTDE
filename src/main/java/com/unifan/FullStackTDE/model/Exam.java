@@ -1,0 +1,65 @@
+package com.unifan.FullStackTDE.model;
+
+import com.unifan.FullStackTDE.model.enums.ExamType;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+import java.time.ZonedDateTime;
+
+@Entity
+@Table(name = "exam")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class Exam {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "author_id", nullable = false)
+    private User author;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "course_id", nullable = false)
+    private Course course;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "subject_id", nullable = false)
+    private Subject subject;
+
+    @CreationTimestamp
+    @Column(name = "created_at")
+    private ZonedDateTime createdAt;
+
+    @UpdateTimestamp
+    @Column(name = "updated_at")
+    private ZonedDateTime updatedAt;
+
+    @Column(name = "approved_at")
+    private ZonedDateTime approvedAt;
+
+    @Column(name = "exam_date")
+    private ZonedDateTime examDate;
+
+    @Column(nullable = false)
+    private Integer semester;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "exam_type", nullable = false)
+    private ExamType examType;
+
+    @Column(nullable = false)
+    private Integer value;
+
+    @Column(name = "mcq_count", nullable = false)
+    @Builder.Default
+    private Integer mcqCount = 0;
+
+    @Column(name = "open_questions_count", nullable = false)
+    @Builder.Default
+    private Integer openQuestionsCount = 0;
+}
