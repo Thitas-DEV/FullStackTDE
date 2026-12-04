@@ -50,28 +50,33 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity register(@RequestBody @Valid RegisterDTO data) {
+    public ResponseEntity<?> register(@RequestBody @Valid RegisterDTO data) {
         if (userRepository.existsByEmail(data.getEmail())) {
             return ResponseEntity.badRequest().body("Email already in use");
         }
 
-        Role role;
-        if (data.getRoleId() != null) {
-            role = roleRepository.findById(data.getRoleId())
-                    .orElseThrow(() -> new RuntimeException("Role ID " + data.getRoleId() + " not found in the database!"));
-        } else {
-            role = roleRepository.findByName("AUTOR").orElseGet(() -> {
-                Role r = new Role();
-                r.setName("AUTOR");
-                return roleRepository.save(r);
-            });
+        if (data.getRoleId() == null || data.getRoleId() <= 0) {
+            return ResponseEntity.badRequest().body("roleId não é valido");
+        }
+
+        var roleOptional = roleRepository.findById(data.getRoleId());
+        if (roleOptional.isEmpty()) {
+            return ResponseEntity.badRequest().body("roleId não é valido");
+        }
+
+        Role role = roleOptional.get();
+        UserRole userRole;
+        try {
+            userRole = UserRole.valueOf(role.getName());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body("roleId não é valido");
         }
 
         User user = new User();
         user.setName(data.getName());
         user.setEmail(data.getEmail());
         user.setPassword(passwordEncoder.encode(data.getPassword()));
-        user.setRole(UserRole.valueOf(role.getName()));
+        user.setRole(userRole);
 
         userRepository.save(user);
 

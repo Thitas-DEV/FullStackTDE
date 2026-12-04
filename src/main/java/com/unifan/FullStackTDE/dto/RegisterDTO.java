@@ -16,6 +16,5 @@ public class RegisterDTO {
     @NotBlank
     private String password;
     
-    // roleId could be provided, or defaults to normal autor
     private Integer roleId;
 }
