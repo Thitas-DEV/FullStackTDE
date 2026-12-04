@@ -12,4 +12,6 @@ public class AuthDTO {
 
     @NotBlank
     private String password;
+
+    private Boolean rememberMe;
 }

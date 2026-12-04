@@ -8,12 +8,17 @@ import com.unifan.FullStackTDE.model.enums.UserRole;
 import com.unifan.FullStackTDE.repository.RoleRepository;
 import com.unifan.FullStackTDE.repository.UserRepository;
 import com.unifan.FullStackTDE.security.TokenService;
+import com.unifan.FullStackTDE.service.RefreshTokenService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -38,15 +43,62 @@ public class AuthController {
     private TokenService tokenService;
 
     @Autowired
+    private RefreshTokenService refreshTokenService;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @PostMapping("/login")
-    public ResponseEntity login(@RequestBody @Valid AuthDTO data) {
+    public ResponseEntity<Map<String, String>> login(@RequestBody @Valid AuthDTO data) {
         var usernamePassword = new UsernamePasswordAuthenticationToken(data.getEmail(), data.getPassword());
         var auth = this.authenticationManager.authenticate(usernamePassword);
 
-        var token = tokenService.generateToken((User) auth.getPrincipal());
-        return ResponseEntity.ok(Map.of("token", token));
+        User user = (User) auth.getPrincipal();
+        String accessToken = tokenService.generateToken(user);
+
+        ResponseCookie cookie;
+        if (Boolean.TRUE.equals(data.getRememberMe())) {
+            String rawRefreshToken = refreshTokenService.createRefreshToken(user);
+            cookie = refreshTokenService.buildRefreshCookie(rawRefreshToken);
+        } else {
+            cookie = refreshTokenService.buildClearCookie();
+        }
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(Map.of("token", accessToken));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<?> refresh(
+            @CookieValue(name = RefreshTokenService.REFRESH_COOKIE_NAME, required = false) String refreshToken) {
+        var rotatedOptional = refreshTokenService.validateAndRotate(refreshToken);
+
+        if (rotatedOptional.isEmpty()) {
+            ResponseCookie clearCookie = refreshTokenService.buildClearCookie();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.SET_COOKIE, clearCookie.toString())
+                    .body(Map.of("error", "Refresh token inválido ou expirado"));
+        }
+
+        var rotated = rotatedOptional.get();
+        String newAccessToken = tokenService.generateToken(rotated.user());
+        ResponseCookie newRefreshCookie = refreshTokenService.buildRefreshCookie(rotated.rawRefreshToken());
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, newRefreshCookie.toString())
+                .body(Map.of("token", newAccessToken));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @CookieValue(name = RefreshTokenService.REFRESH_COOKIE_NAME, required = false) String refreshToken) {
+        refreshTokenService.revoke(refreshToken);
+        ResponseCookie clearCookie = refreshTokenService.buildClearCookie();
+
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, clearCookie.toString())
+                .build();
     }
 
     @PostMapping("/register")
