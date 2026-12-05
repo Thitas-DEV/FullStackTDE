@@ -1,5 +1,5 @@
 package com.unifan.FullStackTDE.model.enums;
 
 public enum QuestionDifficulty {
-    EASY, MEDIUM, HARD
+    EASY, MEDIUM, HARD, CHALLENGING
 }
