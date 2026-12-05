@@ -1,0 +1,127 @@
+package com.unifan.FullStackTDE.controller;
+
+import com.unifan.FullStackTDE.dto.CoordinatorProfessorDTO;
+import com.unifan.FullStackTDE.dto.CourseDTO;
+import com.unifan.FullStackTDE.dto.CreateInviteDTO;
+import com.unifan.FullStackTDE.dto.InviteResponseDTO;
+import com.unifan.FullStackTDE.dto.SubjectDTO;
+import com.unifan.FullStackTDE.model.User;
+import com.unifan.FullStackTDE.service.CoordinatorService;
+import com.unifan.FullStackTDE.service.FacultyInviteService;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/coordinator")
+@PreAuthorize("hasRole('COORDENADOR')")
+public class CoordinatorController {
+
+    private final CoordinatorService coordinatorService;
+    private final FacultyInviteService facultyInviteService;
+
+    public CoordinatorController(
+            CoordinatorService coordinatorService,
+            FacultyInviteService facultyInviteService) {
+        this.coordinatorService = coordinatorService;
+        this.facultyInviteService = facultyInviteService;
+    }
+
+    @GetMapping("/courses")
+    public ResponseEntity<List<CourseDTO>> listAllocatedCourses(@AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(coordinatorService.listAllocatedCourses(coordinator));
+    }
+
+    @GetMapping("/professors")
+    public ResponseEntity<List<CoordinatorProfessorDTO>> listAvailableProfessors() {
+        return ResponseEntity.ok(coordinatorService.listAvailableProfessors());
+    }
+
+    @GetMapping("/courses/{courseId}/subjects")
+    public ResponseEntity<List<SubjectDTO>> listCourseSubjects(
+            @PathVariable Integer courseId,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(coordinatorService.listCourseSubjects(courseId, coordinator));
+    }
+
+    @PostMapping("/courses/{courseId}/subjects")
+    public ResponseEntity<SubjectDTO> addSubjectToCourse(
+            @PathVariable Integer courseId,
+            @RequestBody @Valid SubjectDTO data,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(coordinatorService.addSubjectToCourse(courseId, data, coordinator));
+    }
+
+    @DeleteMapping("/courses/{courseId}/subjects/{subjectId}")
+    public ResponseEntity<Void> removeSubjectFromCourse(
+            @PathVariable Integer courseId,
+            @PathVariable Integer subjectId,
+            @AuthenticationPrincipal User coordinator) {
+        coordinatorService.removeSubjectFromCourse(courseId, subjectId, coordinator);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/courses/{courseId}/professors")
+    public ResponseEntity<List<CoordinatorProfessorDTO>> listAllocatedProfessors(
+            @PathVariable Integer courseId,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(coordinatorService.listAllocatedProfessors(courseId, coordinator));
+    }
+
+    @PostMapping("/courses/{courseId}/professors/{professorId}/subjects/{subjectId}")
+    public ResponseEntity<CoordinatorProfessorDTO> allocateProfessorToSubject(
+            @PathVariable Integer courseId,
+            @PathVariable Integer professorId,
+            @PathVariable Integer subjectId,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(
+                coordinatorService.allocateProfessorToSubject(courseId, professorId, subjectId, coordinator));
+    }
+
+    @DeleteMapping("/courses/{courseId}/professors/{professorId}/subjects/{subjectId}")
+    public ResponseEntity<Void> unallocateProfessorFromSubject(
+            @PathVariable Integer courseId,
+            @PathVariable Integer professorId,
+            @PathVariable Integer subjectId,
+            @AuthenticationPrincipal User coordinator) {
+        coordinatorService.unallocateProfessorFromSubject(courseId, professorId, subjectId, coordinator);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/courses/{courseId}/professors/{professorId}")
+    public ResponseEntity<Void> removeProfessorFromCourse(
+            @PathVariable Integer courseId,
+            @PathVariable Integer professorId,
+            @AuthenticationPrincipal User coordinator) {
+        coordinatorService.removeProfessorFromCourse(courseId, professorId, coordinator);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/courses/{courseId}/invites")
+    public ResponseEntity<List<InviteResponseDTO>> listActiveInvites(
+            @PathVariable Integer courseId,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(facultyInviteService.listActiveInvites(courseId, coordinator));
+    }
+
+    @PostMapping("/courses/{courseId}/invites")
+    public ResponseEntity<InviteResponseDTO> createInvite(
+            @PathVariable Integer courseId,
+            @RequestBody(required = false) @Valid CreateInviteDTO data,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(facultyInviteService.createInvite(courseId, data, coordinator));
+    }
+
+    @DeleteMapping("/courses/{courseId}/invites/{inviteId}")
+    public ResponseEntity<Void> revokeInvite(
+            @PathVariable Integer courseId,
+            @PathVariable Long inviteId,
+            @AuthenticationPrincipal User coordinator) {
+        facultyInviteService.revokeInvite(courseId, inviteId, coordinator);
+        return ResponseEntity.noContent().build();
+    }
+}
