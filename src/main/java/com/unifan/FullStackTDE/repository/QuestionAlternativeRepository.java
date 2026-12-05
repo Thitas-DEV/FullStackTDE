@@ -10,4 +10,5 @@ import java.util.List;
 public interface QuestionAlternativeRepository extends JpaRepository<QuestionAlternative, Integer> {
     void deleteByQuestionId(Integer questionId);
     List<QuestionAlternative> findAllByQuestionId(Integer questionId);
+    List<QuestionAlternative> findAllByQuestionIdOrderByDisplayOrderAscIdAsc(Integer questionId);
 }

@@ -20,8 +20,14 @@ public class QuestionAlternative {
     @JoinColumn(name = "question_id", nullable = false)
     private Question question;
 
+    @Column(length = 4)
+    private String label;
+
     @Column(nullable = false, columnDefinition = "text")
     private String content;
+
+    @Column(columnDefinition = "text")
+    private String rationale;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "content_type", nullable = false)
@@ -29,4 +35,7 @@ public class QuestionAlternative {
 
     @Column(nullable = false)
     private Boolean correct;
+
+    @Column(name = "display_order")
+    private Integer displayOrder;
 }

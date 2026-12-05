@@ -1,5 +1,6 @@
 package com.unifan.FullStackTDE.controller;
 
+import com.unifan.FullStackTDE.dto.ApiMessageResponse;
 import com.unifan.FullStackTDE.dto.CoordinatorProfessorDTO;
 import com.unifan.FullStackTDE.dto.CourseDTO;
 import com.unifan.FullStackTDE.dto.CreateInviteDTO;
@@ -9,6 +10,7 @@ import com.unifan.FullStackTDE.model.User;
 import com.unifan.FullStackTDE.service.CoordinatorService;
 import com.unifan.FullStackTDE.service.FacultyInviteService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -53,16 +55,17 @@ public class CoordinatorController {
             @PathVariable Integer courseId,
             @RequestBody @Valid SubjectDTO data,
             @AuthenticationPrincipal User coordinator) {
-        return ResponseEntity.ok(coordinatorService.addSubjectToCourse(courseId, data, coordinator));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(coordinatorService.addSubjectToCourse(courseId, data, coordinator));
     }
 
     @DeleteMapping("/courses/{courseId}/subjects/{subjectId}")
-    public ResponseEntity<Void> removeSubjectFromCourse(
+    public ResponseEntity<ApiMessageResponse> removeSubjectFromCourse(
             @PathVariable Integer courseId,
             @PathVariable Integer subjectId,
             @AuthenticationPrincipal User coordinator) {
         coordinatorService.removeSubjectFromCourse(courseId, subjectId, coordinator);
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(ApiMessageResponse.of("Disciplina desvinculada do curso com sucesso", subjectId));
     }
 
     @GetMapping("/courses/{courseId}/professors")
@@ -83,22 +86,22 @@ public class CoordinatorController {
     }
 
     @DeleteMapping("/courses/{courseId}/professors/{professorId}/subjects/{subjectId}")
-    public ResponseEntity<Void> unallocateProfessorFromSubject(
+    public ResponseEntity<ApiMessageResponse> unallocateProfessorFromSubject(
             @PathVariable Integer courseId,
             @PathVariable Integer professorId,
             @PathVariable Integer subjectId,
             @AuthenticationPrincipal User coordinator) {
         coordinatorService.unallocateProfessorFromSubject(courseId, professorId, subjectId, coordinator);
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(ApiMessageResponse.of("Professor desvinculado da disciplina com sucesso", professorId));
     }
 
     @DeleteMapping("/courses/{courseId}/professors/{professorId}")
-    public ResponseEntity<Void> removeProfessorFromCourse(
+    public ResponseEntity<ApiMessageResponse> removeProfessorFromCourse(
             @PathVariable Integer courseId,
             @PathVariable Integer professorId,
             @AuthenticationPrincipal User coordinator) {
         coordinatorService.removeProfessorFromCourse(courseId, professorId, coordinator);
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(ApiMessageResponse.of("Professor removido do curso com sucesso", professorId));
     }
 
     @GetMapping("/courses/{courseId}/invites")
@@ -113,15 +116,16 @@ public class CoordinatorController {
             @PathVariable Integer courseId,
             @RequestBody(required = false) @Valid CreateInviteDTO data,
             @AuthenticationPrincipal User coordinator) {
-        return ResponseEntity.ok(facultyInviteService.createInvite(courseId, data, coordinator));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(facultyInviteService.createInvite(courseId, data, coordinator));
     }
 
     @DeleteMapping("/courses/{courseId}/invites/{inviteId}")
-    public ResponseEntity<Void> revokeInvite(
+    public ResponseEntity<ApiMessageResponse> revokeInvite(
             @PathVariable Integer courseId,
             @PathVariable Long inviteId,
             @AuthenticationPrincipal User coordinator) {
         facultyInviteService.revokeInvite(courseId, inviteId, coordinator);
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(ApiMessageResponse.of("Convite revogado com sucesso", inviteId));
     }
 }

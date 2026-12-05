@@ -1,7 +1,11 @@
 package com.unifan.FullStackTDE.service;
 
 import com.unifan.FullStackTDE.dto.ExamDTO;
+import com.unifan.FullStackTDE.exception.BusinessException;
+import com.unifan.FullStackTDE.exception.ForbiddenException;
+import com.unifan.FullStackTDE.exception.ResourceNotFoundException;
 import com.unifan.FullStackTDE.model.*;
+import com.unifan.FullStackTDE.model.enums.GoalActionType;
 import com.unifan.FullStackTDE.model.enums.QuestionType;
 import com.unifan.FullStackTDE.repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,7 +14,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -26,21 +33,20 @@ public class ExamService {
     private QuestionRepository questionRepository;
     @Autowired
     private ExamQuestionRepository examQuestionRepository;
+    @Autowired
+    private GoalService goalService;
 
+    @Transactional(readOnly = true)
     public Page<ExamDTO> findAll(Pageable pageable, User loggedInUser) {
-        boolean isAdmin = loggedInUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (isAdmin) {
-            return examRepository.findAll(pageable).map(this::toDTO);
-        } else {
-            return examRepository.findAllByAuthorId(loggedInUser.getId(), pageable).map(this::toDTO);
-        }
+        return examRepository.findAllByAuthorId(loggedInUser.getId(), pageable).map(this::toDTO);
     }
 
+    @Transactional(readOnly = true)
     public ExamDTO findById(Integer id, User loggedInUser) {
-        Exam exam = examRepository.findById(id).orElseThrow(() -> new RuntimeException("Exam not found"));
-        boolean isAdmin = loggedInUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (!isAdmin && !exam.getAuthor().getId().equals(loggedInUser.getId())) {
-            throw new RuntimeException("You can only view your own exams");
+        Exam exam = examRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada"));
+        if (exam.getAuthor() == null || !exam.getAuthor().getId().equals(loggedInUser.getId())) {
+            throw new ForbiddenException("Você só pode visualizar suas próprias avaliações");
         }
         return toDTO(exam);
     }
@@ -49,37 +55,44 @@ public class ExamService {
     public ExamDTO create(ExamDTO dto, User loggedInUser) {
         Exam exam = new Exam();
         exam.setAuthor(loggedInUser);
-        return saveOrUpdate(exam, dto);
+        Exam savedExam = saveOrUpdateEntity(exam, dto);
+        goalService.recordContribution(loggedInUser, GoalActionType.CREATE_EXAM, savedExam.getSubject(), savedExam.getId());
+        return toDTO(savedExam);
     }
 
     @Transactional
     public ExamDTO update(Integer id, ExamDTO dto, User loggedInUser) {
-        Exam exam = examRepository.findById(id).orElseThrow(() -> new RuntimeException("Exam not found"));
-        boolean isAdmin = loggedInUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (!isAdmin && !exam.getAuthor().getId().equals(loggedInUser.getId())) {
-            throw new RuntimeException("Only the author or an admin can edit this exam");
+        Exam exam = examRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada"));
+        if (exam.getAuthor() == null || !exam.getAuthor().getId().equals(loggedInUser.getId())) {
+            throw new ForbiddenException("Apenas o autor pode editar esta avaliação");
         }
-        
-        // Remove associações antigas
+
         examQuestionRepository.deleteByExamId(exam.getId());
-        
-        return saveOrUpdate(exam, dto);
+        examQuestionRepository.flush();
+
+        Exam savedExam = saveOrUpdateEntity(exam, dto);
+        return toDTO(savedExam);
     }
 
     @Transactional
     public void delete(Integer id, User loggedInUser) {
-        Exam exam = examRepository.findById(id).orElseThrow(() -> new RuntimeException("Exam not found"));
-        boolean isAdmin = loggedInUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (!isAdmin && !exam.getAuthor().getId().equals(loggedInUser.getId())) {
-            throw new RuntimeException("Only the author or an admin can delete this exam");
+        Exam exam = examRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada"));
+        if (exam.getAuthor() == null || !exam.getAuthor().getId().equals(loggedInUser.getId())) {
+            throw new ForbiddenException("Apenas o autor pode excluir esta avaliação");
         }
         examQuestionRepository.deleteByExamId(id);
         examRepository.delete(exam);
     }
 
-    private ExamDTO saveOrUpdate(Exam exam, ExamDTO dto) {
-        Course course = courseRepository.findById(dto.getCourseId()).orElseThrow(() -> new RuntimeException("Course not found"));
-        Subject subject = subjectRepository.findById(dto.getSubjectId()).orElseThrow(() -> new RuntimeException("Subject not found"));
+    private Exam saveOrUpdateEntity(Exam exam, ExamDTO dto) {
+        Course course = courseRepository.findById(dto.getCourseId())
+                .orElseThrow(() -> new ResourceNotFoundException("Curso não encontrado"));
+        Subject subject = subjectRepository.findById(dto.getSubjectId())
+                .orElseThrow(() -> new ResourceNotFoundException("Disciplina não encontrada"));
+
+        validateQuestions(dto);
 
         exam.setCourse(course);
         exam.setSubject(subject);
@@ -89,54 +102,61 @@ public class ExamService {
         exam.setMcqCount(dto.getMcqCount());
         exam.setOpenQuestionsCount(dto.getOpenQuestionsCount());
 
-        validateQuestions(dto);
-
         Exam savedExam = examRepository.save(exam);
 
-        if (dto.getQuestionIds() != null) {
+        if (dto.getQuestionIds() != null && !dto.getQuestionIds().isEmpty()) {
+            int order = 1;
             for (Integer qId : dto.getQuestionIds()) {
                 ExamQuestion eq = new ExamQuestion();
-                ExamQuestionId eqId = new ExamQuestionId(savedExam.getId(), qId);
-                eq.setId(eqId);
+                eq.setId(new ExamQuestionId(savedExam.getId(), qId));
                 eq.setExam(savedExam);
-                
-                Question q = new Question();
-                q.setId(qId);
-                eq.setQuestion(q);
-                
+                eq.setQuestion(questionRepository.getReferenceById(qId));
+                eq.setQuestionOrder(order++);
+                eq.setScore(BigDecimal.ONE);
                 examQuestionRepository.save(eq);
             }
         }
 
-        return toDTO(savedExam);
+        return savedExam;
     }
 
     private void validateQuestions(ExamDTO dto) {
+        if (dto.getMcqCount() < 0 || dto.getOpenQuestionsCount() < 0) {
+            throw new BusinessException("As contagens de questões não podem ser negativas");
+        }
+
         if (dto.getQuestionIds() == null || dto.getQuestionIds().isEmpty()) {
             if (dto.getMcqCount() > 0 || dto.getOpenQuestionsCount() > 0) {
-                throw new RuntimeException("Questions must be provided to match the counts");
+                throw new BusinessException("As questões devem ser informadas para corresponder às contagens");
             }
-            return; // 0 de tudo, então tá ok (embora não faça muito sentido criar prova sem questão, tecnicamente bate)
+            return;
+        }
+
+        Set<Integer> uniqueIds = new HashSet<>(dto.getQuestionIds());
+        if (uniqueIds.size() != dto.getQuestionIds().size()) {
+            throw new BusinessException("A lista de questões contém IDs duplicados");
         }
 
         List<Question> questions = questionRepository.findAllById(dto.getQuestionIds());
-        
         if (questions.size() != dto.getQuestionIds().size()) {
-            throw new RuntimeException("One or more questions provided do not exist");
+            throw new ResourceNotFoundException("Uma ou mais questões informadas não existem");
         }
 
         long mcqActual = questions.stream()
-                .filter(q -> q.getQuestionType() == QuestionType.MULTI_CHOICE || q.getQuestionType() == QuestionType.MULTIPLE_ANSWER)
+                .filter(q -> q.getQuestionType() == QuestionType.MULTI_CHOICE
+                        || q.getQuestionType() == QuestionType.MULTIPLE_ANSWER)
                 .count();
 
-        long openActual = questions.size() - mcqActual; // Todas as outras contam como discursivas/abertas
+        long openActual = questions.size() - mcqActual;
 
         if (mcqActual != dto.getMcqCount()) {
-            throw new RuntimeException("The number of MCQ questions provided (" + mcqActual + ") does not match the configured MCQ count (" + dto.getMcqCount() + ")");
+            throw new BusinessException(
+                    "A quantidade de questões objetivas (" + mcqActual + ") não corresponde ao configurado (" + dto.getMcqCount() + ")");
         }
 
         if (openActual != dto.getOpenQuestionsCount()) {
-            throw new RuntimeException("The number of Open questions provided (" + openActual + ") does not match the configured Open questions count (" + dto.getOpenQuestionsCount() + ")");
+            throw new BusinessException(
+                    "A quantidade de questões discursivas (" + openActual + ") não corresponde ao configurado (" + dto.getOpenQuestionsCount() + ")");
         }
     }
 
@@ -151,9 +171,9 @@ public class ExamService {
         dto.setMcqCount(exam.getMcqCount());
         dto.setOpenQuestionsCount(exam.getOpenQuestionsCount());
 
-        List<ExamQuestion> examQuestions = examQuestionRepository.findAllByExamId(exam.getId());
-        if (examQuestions != null) {
-            dto.setQuestionIds(examQuestions.stream().map(eq -> eq.getQuestion().getId()).collect(Collectors.toList()));
+        List<ExamQuestion> eqs = examQuestionRepository.findAllByExamId(exam.getId());
+        if (eqs != null) {
+            dto.setQuestionIds(eqs.stream().map(eq -> eq.getQuestion().getId()).collect(Collectors.toList()));
         }
 
         return dto;

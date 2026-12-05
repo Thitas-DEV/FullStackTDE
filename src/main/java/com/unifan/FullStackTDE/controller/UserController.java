@@ -1,10 +1,12 @@
 package com.unifan.FullStackTDE.controller;
 
 import com.unifan.FullStackTDE.dto.UserProfileDTO;
+import com.unifan.FullStackTDE.dto.ApiMessageResponse;
 import com.unifan.FullStackTDE.dto.UserResponseDTO;
 import com.unifan.FullStackTDE.dto.UserUpdateDTO;
 import com.unifan.FullStackTDE.model.User;
 import com.unifan.FullStackTDE.service.UserService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -38,16 +40,19 @@ public class UserController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<UserResponseDTO> update(@PathVariable Integer id, @RequestBody UserUpdateDTO data,
+    public ResponseEntity<UserResponseDTO> update(
+            @PathVariable Integer id,
+            @RequestBody @Valid UserUpdateDTO data,
             @AuthenticationPrincipal User loggedInUser) {
         return ResponseEntity.ok(userService.update(id, data, loggedInUser));
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Integer id) {
+    public ResponseEntity<ApiMessageResponse> delete(@PathVariable Integer id) {
         userService.delete(id);
-        return ResponseEntity.noContent().build();
+
+        return ResponseEntity.ok(ApiMessageResponse.of("Usuário removido com sucesso", id));
 
     }
 

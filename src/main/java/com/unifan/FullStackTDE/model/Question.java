@@ -21,7 +21,7 @@ public class Question {
     private Integer id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "subject_id", nullable = false)
+    @JoinColumn(name = "subject_id", nullable = true)
     private Subject subject;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -29,8 +29,11 @@ public class Question {
     private User author;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "main_topic_id", nullable = false)
+    @JoinColumn(name = "main_topic_id", nullable = true)
     private MainTopic mainTopic;
+
+    @Column(length = 255)
+    private String title;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "question_type", nullable = false)
@@ -38,6 +41,25 @@ public class Question {
 
     @Column(nullable = false, columnDefinition = "text")
     private String enunciation;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "bloom_level")
+    private BloomLevel bloomLevel;
+
+    @Column(name = "expected_solution", columnDefinition = "text")
+    private String expectedSolution;
+
+    @Column(name = "grading_rubric", columnDefinition = "text")
+    private String gradingRubric;
+
+    @Column(name = "numerical_expected_value", length = 100)
+    private String numericalExpectedValue;
+
+    @Column(name = "numerical_tolerance", length = 100)
+    private String numericalTolerance;
+
+    @Column(name = "numerical_unit", length = 60)
+    private String numericalUnit;
 
     @CreationTimestamp
     @Column(name = "created_at")
