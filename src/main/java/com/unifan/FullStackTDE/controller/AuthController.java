@@ -1,8 +1,8 @@
 package com.unifan.FullStackTDE.controller;
 
-import com.unifan.FullStackTDE.dto.AuthDTO;
-import com.unifan.FullStackTDE.dto.RegisterDTO;
-import com.unifan.FullStackTDE.dto.UserResponseDTO;
+import com.unifan.FullStackTDE.dto.*;
+import com.unifan.FullStackTDE.exception.BusinessException;
+import com.unifan.FullStackTDE.exception.ConflictException;
 import com.unifan.FullStackTDE.model.Role;
 import com.unifan.FullStackTDE.model.User;
 import com.unifan.FullStackTDE.model.enums.UserRole;
@@ -11,6 +11,7 @@ import com.unifan.FullStackTDE.repository.UserRepository;
 import com.unifan.FullStackTDE.security.TokenService;
 import com.unifan.FullStackTDE.service.RefreshTokenService;
 import com.unifan.FullStackTDE.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -21,14 +22,9 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.web.bind.annotation.CookieValue;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
+import java.time.Instant;
 
 @RestController
 @RequestMapping("/auth")
@@ -64,8 +60,9 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, String>> login(@RequestBody @Valid AuthDTO data) {
-        var usernamePassword = new UsernamePasswordAuthenticationToken(data.getEmail(), data.getPassword());
+    public ResponseEntity<AuthTokenResponseDTO> login(@RequestBody @Valid AuthDTO data) {
+        String normalizedEmail = data.getEmail().trim().toLowerCase();
+        var usernamePassword = new UsernamePasswordAuthenticationToken(normalizedEmail, data.getPassword());
         var auth = this.authenticationManager.authenticate(usernamePassword);
 
         User user = (User) auth.getPrincipal();
@@ -80,21 +77,37 @@ public class AuthController {
             cookie = refreshTokenService.buildClearCookie();
         }
 
+        AuthTokenResponseDTO body = AuthTokenResponseDTO.builder()
+                .message("Autenticação realizada com sucesso")
+                .token(accessToken)
+                .tokenType("Bearer")
+                .expiresIn(TokenService.EXPIRATION_SECONDS)
+                .user(userService.getProfileByEmail(user.getEmail()))
+                .build();
+
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(Map.of("token", accessToken));
+                .body(body);
     }
 
     @PostMapping("/refresh")
     public ResponseEntity<?> refresh(
-            @CookieValue(name = RefreshTokenService.REFRESH_COOKIE_NAME, required = false) String refreshToken) {
+            @CookieValue(name = RefreshTokenService.REFRESH_COOKIE_NAME, required = false) String refreshToken,
+            HttpServletRequest request) {
         var rotatedOptional = refreshTokenService.validateAndRotate(refreshToken);
 
         if (rotatedOptional.isEmpty()) {
             ResponseCookie clearCookie = refreshTokenService.buildClearCookie();
+            ApiErrorResponse errorBody = ApiErrorResponse.builder()
+                    .status(HttpStatus.UNAUTHORIZED.value())
+                    .error("Refresh token inválido ou expirado")
+                    .message("Refresh token inválido ou expirado")
+                    .path(request.getRequestURI())
+                    .timestamp(Instant.now())
+                    .build();
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .header(HttpHeaders.SET_COOKIE, clearCookie.toString())
-                    .body(Map.of("error", "Refresh token inválido ou expirado"));
+                    .body(errorBody);
         }
 
         var rotated = rotatedOptional.get();
@@ -102,54 +115,65 @@ public class AuthController {
         String newAccessToken = tokenService.generateToken(rotated.user(), roleId);
         ResponseCookie newRefreshCookie = refreshTokenService.buildRefreshCookie(rotated.rawRefreshToken());
 
+        AuthTokenResponseDTO body = AuthTokenResponseDTO.builder()
+                .message("Sessão renovada com sucesso")
+                .token(newAccessToken)
+                .tokenType("Bearer")
+                .expiresIn(TokenService.EXPIRATION_SECONDS)
+                .user(userService.getProfileByEmail(rotated.user().getEmail()))
+                .build();
+
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, newRefreshCookie.toString())
-                .body(Map.of("token", newAccessToken));
+                .body(body);
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(
+    public ResponseEntity<ApiMessageResponse> logout(
             @CookieValue(name = RefreshTokenService.REFRESH_COOKIE_NAME, required = false) String refreshToken) {
         refreshTokenService.revoke(refreshToken);
         ResponseCookie clearCookie = refreshTokenService.buildClearCookie();
 
-        return ResponseEntity.noContent()
+        return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, clearCookie.toString())
-                .build();
+                .body(ApiMessageResponse.of("Logout realizado com sucesso"));
     }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody @Valid RegisterDTO data) {
-        if (userRepository.existsByEmail(data.getEmail())) {
-            return ResponseEntity.badRequest().body("Email already in use");
+    public ResponseEntity<RegisterResponseDTO> register(@RequestBody @Valid RegisterDTO data) {
+        String normalizedEmail = data.getEmail().trim().toLowerCase();
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new ConflictException("E-mail já está em uso");
         }
 
         if (data.getRoleId() == null || data.getRoleId() <= 0) {
-            return ResponseEntity.badRequest().body("roleId não é valido");
+            throw new BusinessException("roleId não é válido");
         }
 
-        var roleOptional = roleRepository.findById(data.getRoleId());
-        if (roleOptional.isEmpty()) {
-            return ResponseEntity.badRequest().body("roleId não é valido");
-        }
+        Role role = roleRepository.findById(data.getRoleId())
+                .orElseThrow(() -> new BusinessException("roleId não é válido"));
 
-        Role role = roleOptional.get();
         UserRole userRole;
         try {
             userRole = UserRole.valueOf(role.getName());
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body("roleId não é valido");
+            throw new BusinessException("roleId não é válido");
         }
 
         User user = new User();
-        user.setName(data.getName());
-        user.setEmail(data.getEmail());
+        user.setName(data.getName().trim());
+        user.setEmail(normalizedEmail);
         user.setPassword(passwordEncoder.encode(data.getPassword()));
         user.setRole(userRole);
 
-        userRepository.save(user);
+        User saved = userRepository.save(user);
 
-        return ResponseEntity.ok().build();
+        RegisterResponseDTO response = RegisterResponseDTO.builder()
+                .message("Usuário cadastrado com sucesso")
+                .user(userService.toDTO(saved))
+                .build();
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     private Integer resolveRoleId(User user) {

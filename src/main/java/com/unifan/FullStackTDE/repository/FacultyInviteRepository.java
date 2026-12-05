@@ -21,4 +21,6 @@ public interface FacultyInviteRepository extends JpaRepository<FacultyInvite, Lo
             Instant now);
 
     Optional<FacultyInvite> findByIdAndCourseId(Long id, Integer courseId);
+
+    boolean existsByCreatedById(Integer createdById);
 }

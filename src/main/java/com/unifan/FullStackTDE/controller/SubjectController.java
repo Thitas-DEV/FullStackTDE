@@ -1,11 +1,13 @@
 package com.unifan.FullStackTDE.controller;
 
+import com.unifan.FullStackTDE.dto.ApiMessageResponse;
 import com.unifan.FullStackTDE.dto.SubjectDTO;
 import com.unifan.FullStackTDE.service.SubjectService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -30,7 +32,7 @@ public class SubjectController {
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<SubjectDTO> create(@RequestBody @Valid SubjectDTO data) {
-        return ResponseEntity.ok(subjectService.create(data));
+        return ResponseEntity.status(HttpStatus.CREATED).body(subjectService.create(data));
     }
 
     @PutMapping("/{id}")
@@ -41,8 +43,8 @@ public class SubjectController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Integer id) {
+    public ResponseEntity<ApiMessageResponse> delete(@PathVariable Integer id) {
         subjectService.delete(id);
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(ApiMessageResponse.of("Disciplina removida com sucesso", id));
     }
 }

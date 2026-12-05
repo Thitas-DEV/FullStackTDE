@@ -4,6 +4,9 @@ import com.unifan.FullStackTDE.model.Subtopic;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Optional;
+
 @Repository
 public interface SubtopicRepository extends JpaRepository<Subtopic, Integer> {
+    Optional<Subtopic> findByNameIgnoreCase(String name);
 }

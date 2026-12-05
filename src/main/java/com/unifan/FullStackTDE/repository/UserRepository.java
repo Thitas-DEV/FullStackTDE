@@ -1,5 +1,6 @@
 package com.unifan.FullStackTDE.repository;
 
+import com.unifan.FullStackTDE.model.Subject;
 import com.unifan.FullStackTDE.model.User;
 import com.unifan.FullStackTDE.model.enums.UserRole;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -22,4 +23,7 @@ public interface UserRepository extends JpaRepository<User, Integer> {
 
     @Query("SELECT DISTINCT u FROM User u JOIN u.courses c LEFT JOIN FETCH u.subjects WHERE c.id = :courseId AND u.role = :role ORDER BY u.name ASC")
     List<User> findAllByCourseIdAndRoleWithSubjects(@Param("courseId") Integer courseId, @Param("role") UserRole role);
+
+    @Query("SELECT s FROM User u JOIN u.subjects s WHERE u.id = :userId ORDER BY s.name ASC")
+    List<Subject> findSubjectsByUserId(@Param("userId") Integer userId);
 }
