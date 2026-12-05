@@ -19,6 +19,7 @@ public class UserProfileDTO {
     private long authoredQuestionsCount;
     private long approvedQuestionsCount;
     private long pendingQuestionsCount;
+    private String profilePicture;
 
     @Data
     @Builder

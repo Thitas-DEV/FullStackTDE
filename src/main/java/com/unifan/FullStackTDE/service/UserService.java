@@ -3,8 +3,6 @@ package com.unifan.FullStackTDE.service;
 import com.unifan.FullStackTDE.dto.UserProfileDTO;
 import com.unifan.FullStackTDE.model.enums.QuestionStatus;
 import com.unifan.FullStackTDE.model.enums.Shift;
-import com.unifan.FullStackTDE.repository.CourseSubjectRepository;
-
 import com.unifan.FullStackTDE.dto.UserResponseDTO;
 import com.unifan.FullStackTDE.dto.UserUpdateDTO;
 import com.unifan.FullStackTDE.exception.BusinessException;
@@ -123,6 +121,7 @@ public class UserService {
                 .name(user.getName())
                 .email(user.getEmail())
                 .roleId(roleId)
+                .profilePicture(user.getProfilePicture())
                 .roleName(user.getRole() != null ? user.getRole().name() : null)
                 .createdAt(user.getCreatedAt())
                 .allocatedCourses(allocatedCourses)
@@ -186,7 +185,8 @@ public class UserService {
                 throw new BusinessException("A nova senha não pode ficar em branco");
             }
             if (!isAdmin) {
-                if (dto.getOldPassword() == null || !passwordEncoder.matches(dto.getOldPassword(), user.getPassword())) {
+                if (dto.getOldPassword() == null
+                        || !passwordEncoder.matches(dto.getOldPassword(), user.getPassword())) {
                     throw new BusinessException("A senha atual é obrigatória e deve conferir");
                 }
             }
@@ -213,7 +213,8 @@ public class UserService {
                 .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
 
         // Regra do TDE: Apenas um usuário admin pode remover outro usuário,
-        // desde que o usuário removido não possua questões, avaliações ou convites criados por ele
+        // desde que o usuário removido não possua questões, avaliações ou convites
+        // criados por ele
         boolean hasQuestions = questionRepository.existsByAuthorId(id);
         boolean hasExams = examRepository.existsByAuthorId(id);
         boolean hasInvites = facultyInviteRepository.existsByCreatedById(id);
@@ -248,6 +249,16 @@ public class UserService {
                 .roleId(roleId)
                 .roleName(user.getRole() != null ? user.getRole().name() : null)
                 .courseIds(courseIds)
+                .profilePicture(user.getProfilePicture())
                 .build();
     }
+
+    @Transactional
+    public UserResponseDTO updateAvatar(Integer userId, String profilePicture) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
+        user.setProfilePicture(profilePicture);
+        return toDTO(userRepository.save(user));
+    }
+
 }

@@ -14,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/users")
@@ -32,6 +33,18 @@ public class UserController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<UserResponseDTO> getById(@PathVariable Integer id) {
         return ResponseEntity.ok(userService.findById(id));
+    }
+
+    @PutMapping("/me/avatar")
+    public ResponseEntity<UserResponseDTO> updateMyAvatar(
+            @RequestBody Map<String, String> body,
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.ok(userService.updateAvatar(loggedInUser.getId(), body.get("profilePicture")));
+    }
+
+    @DeleteMapping("/me/avatar")
+    public ResponseEntity<UserResponseDTO> removeMyAvatar(@AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.ok(userService.updateAvatar(loggedInUser.getId(), null));
     }
 
     @GetMapping("/me/profile")

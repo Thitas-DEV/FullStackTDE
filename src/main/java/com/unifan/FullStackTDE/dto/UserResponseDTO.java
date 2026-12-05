@@ -14,4 +14,5 @@ public class UserResponseDTO {
     private Integer roleId;
     private String roleName;
     private List<Integer> courseIds;
+    private String profilePicture;
 }

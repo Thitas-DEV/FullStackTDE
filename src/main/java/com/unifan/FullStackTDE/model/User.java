@@ -63,6 +63,9 @@ public class User implements UserDetails {
     @Column(name = "created_at")
     private ZonedDateTime createdAt;
 
+    @Column(name = "profile_picture", length = 500)
+    private String profilePicture;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(name = "user_courses", joinColumns = @JoinColumn(name = "user_id"), inverseJoinColumns = @JoinColumn(name = "course_id"))
     private List<Course> courses;
