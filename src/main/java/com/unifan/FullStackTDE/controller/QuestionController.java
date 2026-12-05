@@ -2,7 +2,9 @@ package com.unifan.FullStackTDE.controller;
 
 import com.unifan.FullStackTDE.dto.ApiMessageResponse;
 import com.unifan.FullStackTDE.dto.QuestionDTO;
+import com.unifan.FullStackTDE.dto.QuestionDraftSummaryDTO;
 import com.unifan.FullStackTDE.dto.QuestionReviewDTO;
+import com.unifan.FullStackTDE.dto.QuestionStudioDTO;
 import com.unifan.FullStackTDE.model.User;
 import com.unifan.FullStackTDE.model.enums.QuestionDifficulty;
 import com.unifan.FullStackTDE.model.enums.QuestionStatus;
@@ -17,12 +19,82 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/questions")
 public class QuestionController {
 
     @Autowired
     private QuestionService questionService;
+
+    // -------------------------------------------------------------------------
+    // Estúdio de Questões — Rascunho & Envio (PROFESSOR e COORDENADOR)
+    // -------------------------------------------------------------------------
+
+    @GetMapping("/my-drafts")
+    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
+    public ResponseEntity<List<QuestionDraftSummaryDTO>> listMyDrafts(
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.ok(questionService.listMyDrafts(loggedInUser));
+    }
+
+    @GetMapping("/studio/{id}")
+    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
+    public ResponseEntity<QuestionStudioDTO> getStudioQuestion(
+            @PathVariable Integer id,
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.ok(questionService.getStudioQuestion(id, loggedInUser));
+    }
+
+    @PostMapping("/draft")
+    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
+    public ResponseEntity<QuestionStudioDTO> createDraft(
+            @RequestBody QuestionStudioDTO data,
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(questionService.saveDraft(null, data, loggedInUser));
+    }
+
+    @PutMapping("/{id}/draft")
+    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
+    public ResponseEntity<QuestionStudioDTO> updateDraft(
+            @PathVariable Integer id,
+            @RequestBody QuestionStudioDTO data,
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.ok(questionService.saveDraft(id, data, loggedInUser));
+    }
+
+    @PostMapping("/submit")
+    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
+    public ResponseEntity<QuestionStudioDTO> createAndSubmit(
+            @RequestBody QuestionStudioDTO data,
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(questionService.submitFromStudio(null, data, loggedInUser));
+    }
+
+    @PutMapping("/{id}/submit")
+    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
+    public ResponseEntity<QuestionStudioDTO> updateAndSubmit(
+            @PathVariable Integer id,
+            @RequestBody QuestionStudioDTO data,
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.ok(questionService.submitFromStudio(id, data, loggedInUser));
+    }
+
+    @DeleteMapping("/{id}/draft")
+    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
+    public ResponseEntity<ApiMessageResponse> deleteDraft(
+            @PathVariable Integer id,
+            @AuthenticationPrincipal User loggedInUser) {
+        questionService.deleteDraft(id, loggedInUser);
+        return ResponseEntity.ok(ApiMessageResponse.of("Rascunho removido com sucesso", id));
+    }
+
+    // -------------------------------------------------------------------------
+    // Listagem, Revisão & CRUD legado
+    // -------------------------------------------------------------------------
 
     @GetMapping
     public ResponseEntity<Page<QuestionDTO>> listAll(

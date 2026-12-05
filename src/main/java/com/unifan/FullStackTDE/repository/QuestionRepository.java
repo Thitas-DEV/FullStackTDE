@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 @Repository
 public interface QuestionRepository extends JpaRepository<Question, Integer> {
     boolean existsByAuthorId(Integer authorId);
@@ -17,6 +19,8 @@ public interface QuestionRepository extends JpaRepository<Question, Integer> {
     boolean existsBySubjectIdAndQuestionStatus(Integer subjectId, QuestionStatus questionStatus);
 
     Page<Question> findAllBySubjectId(Integer subjectId, Pageable pageable);
+
+    List<Question> findAllByAuthorIdAndQuestionStatusOrderByUpdatedAtDesc(Integer authorId, QuestionStatus questionStatus);
 
     @Query("""
             SELECT q FROM Question q
