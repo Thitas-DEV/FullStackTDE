@@ -14,6 +14,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/topics")
+@PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
 public class TopicController {
 
     private final MainTopicRepository mainTopicRepository;
@@ -31,7 +32,6 @@ public class TopicController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR', 'ADMIN')")
     public ResponseEntity<TopicDTO> createTopic(@RequestBody @Valid TopicDTO data) {
         String normalized = data.getName().trim();
         if (mainTopicRepository.findByNameIgnoreCase(normalized).isPresent()) {

@@ -14,7 +14,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/goals")
-@PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR', 'ADMIN')")
+@PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
 public class GoalController {
 
     private final GoalService goalService;

@@ -428,11 +428,9 @@ public class QuestionService {
         Question question = questionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Questão não encontrada"));
 
-        boolean isAdmin = hasRole(loggedInUser, "ROLE_ADMIN");
         boolean isAuthor = question.getAuthor() != null && question.getAuthor().getId().equals(loggedInUser.getId());
-
-        if (!isAuthor && !isAdmin) {
-            throw new ForbiddenException("Apenas o autor ou um administrador pode editar esta questão");
+        if (!isAuthor) {
+            throw new ForbiddenException("Apenas o autor pode editar esta questão");
         }
 
         if (question.getQuestionType() == QuestionType.MULTI_CHOICE
@@ -461,11 +459,9 @@ public class QuestionService {
         Question question = questionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Questão não encontrada"));
 
-        boolean isAdmin = hasRole(loggedInUser, "ROLE_ADMIN");
         boolean isAuthor = question.getAuthor() != null && question.getAuthor().getId().equals(loggedInUser.getId());
-
-        if (!isAuthor && !isAdmin) {
-            throw new ForbiddenException("Apenas o autor ou um administrador pode excluir esta questão");
+        if (!isAuthor) {
+            throw new ForbiddenException("Apenas o autor pode excluir esta questão");
         }
 
         if (examQuestionRepository.existsByQuestionId(id)) {
@@ -520,10 +516,6 @@ public class QuestionService {
         }
 
         return saved;
-    }
-
-    private boolean hasRole(User user, String role) {
-        return user.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(role));
     }
 
     private QuestionDTO toDTO(Question question) {

@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/exams")
+@PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
 public class ExamController {
 
     @Autowired
@@ -36,7 +37,6 @@ public class ExamController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR', 'ADMIN')")
     public ResponseEntity<ExamDTO> create(
             @RequestBody @Valid ExamDTO data,
             @AuthenticationPrincipal User loggedInUser) {
@@ -44,7 +44,6 @@ public class ExamController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR', 'ADMIN')")
     public ResponseEntity<ExamDTO> update(
             @PathVariable Integer id,
             @RequestBody @Valid ExamDTO data,
@@ -53,7 +52,6 @@ public class ExamController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR', 'ADMIN')")
     public ResponseEntity<ApiMessageResponse> delete(
             @PathVariable Integer id,
             @AuthenticationPrincipal User loggedInUser) {

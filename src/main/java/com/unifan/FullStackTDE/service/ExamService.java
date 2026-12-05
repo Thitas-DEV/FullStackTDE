@@ -38,20 +38,14 @@ public class ExamService {
 
     @Transactional(readOnly = true)
     public Page<ExamDTO> findAll(Pageable pageable, User loggedInUser) {
-        boolean isAdmin = hasRole(loggedInUser, "ROLE_ADMIN");
-        if (isAdmin) {
-            return examRepository.findAll(pageable).map(this::toDTO);
-        } else {
-            return examRepository.findAllByAuthorId(loggedInUser.getId(), pageable).map(this::toDTO);
-        }
+        return examRepository.findAllByAuthorId(loggedInUser.getId(), pageable).map(this::toDTO);
     }
 
     @Transactional(readOnly = true)
     public ExamDTO findById(Integer id, User loggedInUser) {
         Exam exam = examRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada"));
-        boolean isAdmin = hasRole(loggedInUser, "ROLE_ADMIN");
-        if (!isAdmin && !exam.getAuthor().getId().equals(loggedInUser.getId())) {
+        if (exam.getAuthor() == null || !exam.getAuthor().getId().equals(loggedInUser.getId())) {
             throw new ForbiddenException("Você só pode visualizar suas próprias avaliações");
         }
         return toDTO(exam);
@@ -70,9 +64,8 @@ public class ExamService {
     public ExamDTO update(Integer id, ExamDTO dto, User loggedInUser) {
         Exam exam = examRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada"));
-        boolean isAdmin = hasRole(loggedInUser, "ROLE_ADMIN");
-        if (!isAdmin && !exam.getAuthor().getId().equals(loggedInUser.getId())) {
-            throw new ForbiddenException("Apenas o autor ou um administrador pode editar esta avaliação");
+        if (exam.getAuthor() == null || !exam.getAuthor().getId().equals(loggedInUser.getId())) {
+            throw new ForbiddenException("Apenas o autor pode editar esta avaliação");
         }
 
         examQuestionRepository.deleteByExamId(exam.getId());
@@ -86,9 +79,8 @@ public class ExamService {
     public void delete(Integer id, User loggedInUser) {
         Exam exam = examRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada"));
-        boolean isAdmin = hasRole(loggedInUser, "ROLE_ADMIN");
-        if (!isAdmin && !exam.getAuthor().getId().equals(loggedInUser.getId())) {
-            throw new ForbiddenException("Apenas o autor ou um administrador pode excluir esta avaliação");
+        if (exam.getAuthor() == null || !exam.getAuthor().getId().equals(loggedInUser.getId())) {
+            throw new ForbiddenException("Apenas o autor pode excluir esta avaliação");
         }
         examQuestionRepository.deleteByExamId(id);
         examRepository.delete(exam);
@@ -166,10 +158,6 @@ public class ExamService {
             throw new BusinessException(
                     "A quantidade de questões discursivas (" + openActual + ") não corresponde ao configurado (" + dto.getOpenQuestionsCount() + ")");
         }
-    }
-
-    private boolean hasRole(User user, String role) {
-        return user.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(role));
     }
 
     private ExamDTO toDTO(Exam exam) {

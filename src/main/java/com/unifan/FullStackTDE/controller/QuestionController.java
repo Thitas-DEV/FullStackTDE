@@ -23,6 +23,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/questions")
+@PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
 public class QuestionController {
 
     @Autowired
@@ -121,7 +122,6 @@ public class QuestionController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR', 'ADMIN')")
     public ResponseEntity<QuestionDTO> create(
             @RequestBody @Valid QuestionDTO data,
             @AuthenticationPrincipal User loggedInUser) {
@@ -129,7 +129,6 @@ public class QuestionController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR', 'ADMIN')")
     public ResponseEntity<QuestionDTO> update(
             @PathVariable Integer id,
             @RequestBody @Valid QuestionDTO data,
@@ -138,7 +137,6 @@ public class QuestionController {
     }
 
     @PatchMapping("/{id}/review")
-    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR', 'ADMIN')")
     public ResponseEntity<QuestionDTO> review(
             @PathVariable Integer id,
             @RequestBody @Valid QuestionReviewDTO data,
@@ -147,7 +145,6 @@ public class QuestionController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR', 'ADMIN')")
     public ResponseEntity<ApiMessageResponse> delete(
             @PathVariable Integer id,
             @AuthenticationPrincipal User loggedInUser) {
