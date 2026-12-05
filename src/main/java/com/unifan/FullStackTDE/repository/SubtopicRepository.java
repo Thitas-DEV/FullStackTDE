@@ -10,5 +10,6 @@ import java.util.Optional;
 @Repository
 public interface SubtopicRepository extends JpaRepository<Subtopic, Integer> {
     List<Subtopic> findAllByOrderByNameAsc();
+
     Optional<Subtopic> findByNameIgnoreCase(String name);
 }

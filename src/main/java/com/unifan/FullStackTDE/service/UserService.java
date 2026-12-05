@@ -2,15 +2,15 @@ package com.unifan.FullStackTDE.service;
 
 import com.unifan.FullStackTDE.dto.UserResponseDTO;
 import com.unifan.FullStackTDE.dto.UserUpdateDTO;
+import com.unifan.FullStackTDE.exception.BusinessException;
+import com.unifan.FullStackTDE.exception.ConflictException;
+import com.unifan.FullStackTDE.exception.ForbiddenException;
+import com.unifan.FullStackTDE.exception.ResourceNotFoundException;
 import com.unifan.FullStackTDE.model.Course;
 import com.unifan.FullStackTDE.model.Role;
 import com.unifan.FullStackTDE.model.User;
 import com.unifan.FullStackTDE.model.enums.UserRole;
-import com.unifan.FullStackTDE.repository.CourseRepository;
-import com.unifan.FullStackTDE.repository.ExamRepository;
-import com.unifan.FullStackTDE.repository.QuestionRepository;
-import com.unifan.FullStackTDE.repository.RoleRepository;
-import com.unifan.FullStackTDE.repository.UserRepository;
+import com.unifan.FullStackTDE.repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -41,6 +41,21 @@ public class UserService {
     private ExamRepository examRepository;
 
     @Autowired
+    private RefreshTokenRepository refreshTokenRepository;
+
+    @Autowired
+    private FacultyInviteRepository facultyInviteRepository;
+
+    @Autowired
+    private UserGoalRepository userGoalRepository;
+
+    @Autowired
+    private UserContributionLogRepository contributionLogRepository;
+
+    @Autowired
+    private UserStreakRepository userStreakRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Transactional(readOnly = true)
@@ -50,7 +65,8 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public UserResponseDTO findById(Integer id) {
-        User user = userRepository.findById(id).orElseThrow(() -> new RuntimeException("User not found"));
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
         return toDTO(user);
     }
 
@@ -58,16 +74,20 @@ public class UserService {
     public UserResponseDTO getProfileByEmail(String email) {
         User user = (User) userRepository.findByEmail(email);
         if (user == null) {
-            throw new RuntimeException("User not found");
+            throw new ResourceNotFoundException("Usuário não encontrado");
         }
         return toDTO(user);
     }
 
+    @Transactional
     public UserResponseDTO create(User user, Integer roleId) {
-        if (userRepository.existsByEmail(user.getEmail())) {
-            throw new RuntimeException("Email already in use");
+        String normalizedEmail = user.getEmail() != null ? user.getEmail().trim().toLowerCase() : "";
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new ConflictException("E-mail já está em uso");
         }
-        Role role = roleRepository.findById(roleId).orElseThrow(() -> new RuntimeException("Role not found"));
+        Role role = roleRepository.findById(roleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Cargo (role) não encontrado"));
+        user.setEmail(normalizedEmail);
         user.setRole(UserRole.valueOf(role.getName()));
         user.setPassword(passwordEncoder.encode(user.getPassword()));
         return toDTO(userRepository.save(user));
@@ -75,34 +95,52 @@ public class UserService {
 
     @Transactional
     public UserResponseDTO update(Integer id, UserUpdateDTO dto, User loggedInUser) {
-        User user = userRepository.findById(id).orElseThrow(() -> new RuntimeException("User not found"));
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
 
-        boolean isAdmin = loggedInUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        
+        boolean isAdmin = loggedInUser.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+
         if (!isAdmin && !user.getId().equals(loggedInUser.getId())) {
-            throw new RuntimeException("You can only update your own profile");
+            throw new ForbiddenException("Você só pode atualizar o seu próprio perfil");
         }
 
-        if (dto.getName() != null) user.setName(dto.getName());
-        
-        if (dto.getEmail() != null && !dto.getEmail().equals(user.getEmail())) {
-            if (userRepository.existsByEmail(dto.getEmail())) {
-                throw new RuntimeException("Email already in use");
+        if (dto.getName() != null) {
+            String trimmedName = dto.getName().trim();
+            if (trimmedName.isEmpty()) {
+                throw new BusinessException("O nome não pode ficar em branco");
             }
-            user.setEmail(dto.getEmail());
+            user.setName(trimmedName);
+        }
+
+        if (dto.getEmail() != null) {
+            String normalizedEmail = dto.getEmail().trim().toLowerCase();
+            if (normalizedEmail.isEmpty()) {
+                throw new BusinessException("O e-mail não pode ficar em branco");
+            }
+            if (!normalizedEmail.equalsIgnoreCase(user.getEmail())) {
+                if (userRepository.existsByEmail(normalizedEmail)) {
+                    throw new ConflictException("E-mail já está em uso");
+                }
+                user.setEmail(normalizedEmail);
+            }
         }
 
         if (dto.getPassword() != null) {
+            if (dto.getPassword().isBlank()) {
+                throw new BusinessException("A nova senha não pode ficar em branco");
+            }
             if (!isAdmin) {
                 if (dto.getOldPassword() == null || !passwordEncoder.matches(dto.getOldPassword(), user.getPassword())) {
-                    throw new RuntimeException("Old password is required and must match");
+                    throw new BusinessException("A senha atual é obrigatória e deve conferir");
                 }
             }
             user.setPassword(passwordEncoder.encode(dto.getPassword()));
         }
 
         if (isAdmin && dto.getRoleId() != null) {
-            Role role = roleRepository.findById(dto.getRoleId()).orElseThrow(() -> new RuntimeException("Role not found"));
+            Role role = roleRepository.findById(dto.getRoleId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Cargo (role) não encontrado"));
             user.setRole(UserRole.valueOf(role.getName()));
         }
 
@@ -114,18 +152,26 @@ public class UserService {
         return toDTO(userRepository.save(user));
     }
 
+    @Transactional
     public void delete(Integer id) {
-        User user = userRepository.findById(id).orElseThrow(() -> new RuntimeException("User not found"));
-        
-        // Regra do TDE: Apenas um usuário admin pode remover outro usuário, 
-        // desde que o usuário removido não possua questões e avaliações criadas por ele;
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
+
+        // Regra do TDE: Apenas um usuário admin pode remover outro usuário,
+        // desde que o usuário removido não possua questões, avaliações ou convites criados por ele
         boolean hasQuestions = questionRepository.existsByAuthorId(id);
         boolean hasExams = examRepository.existsByAuthorId(id);
-        
-        if (hasQuestions || hasExams) {
-            throw new RuntimeException("Cannot delete user with associated questions or exams");
+        boolean hasInvites = facultyInviteRepository.existsByCreatedById(id);
+
+        if (hasQuestions || hasExams || hasInvites) {
+            throw new ConflictException(
+                    "Não é possível excluir o usuário porque ele possui questões, avaliações ou convites vinculados");
         }
-        
+
+        refreshTokenRepository.deleteByUserId(id);
+        contributionLogRepository.deleteByUserId(id);
+        userGoalRepository.deleteByUserId(id);
+        userStreakRepository.deleteByUserId(id);
         userRepository.delete(user);
     }
 

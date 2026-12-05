@@ -3,7 +3,11 @@ package com.unifan.FullStackTDE.service;
 import com.unifan.FullStackTDE.dto.QuestionAlternativeDTO;
 import com.unifan.FullStackTDE.dto.QuestionDTO;
 import com.unifan.FullStackTDE.dto.QuestionDraftSummaryDTO;
+import com.unifan.FullStackTDE.dto.QuestionReviewDTO;
 import com.unifan.FullStackTDE.dto.QuestionStudioDTO;
+import com.unifan.FullStackTDE.exception.ConflictException;
+import com.unifan.FullStackTDE.exception.ForbiddenException;
+import com.unifan.FullStackTDE.exception.ResourceNotFoundException;
 import com.unifan.FullStackTDE.model.*;
 import com.unifan.FullStackTDE.model.enums.*;
 import com.unifan.FullStackTDE.repository.*;
@@ -37,6 +41,8 @@ public class QuestionService {
     private ExamQuestionRepository examQuestionRepository;
     @Autowired
     private StorageService storageService;
+    @Autowired
+    private GoalService goalService;
 
     // -------------------------------------------------------------------------
     // Studio Draft & Submit (Zero-Loss Persistence)
@@ -83,7 +89,16 @@ public class QuestionService {
     public QuestionStudioDTO submitFromStudio(Integer id, QuestionStudioDTO payload, User loggedInUser) {
         validateForSubmission(payload);
         Question question = resolveOrCreateOwnedQuestion(id, loggedInUser, true);
-        return persistStudioQuestion(question, payload, QuestionStatus.AWAIT_REVISION);
+        QuestionStudioDTO result = persistStudioQuestion(question, payload, QuestionStatus.AWAIT_REVISION);
+        if (question.getSubject() != null) {
+            goalService.recordContribution(
+                    loggedInUser,
+                    GoalActionType.CREATE_QUESTION,
+                    question.getSubject(),
+                    result.getId()
+            );
+        }
+        return result;
     }
 
     @Transactional
@@ -375,15 +390,27 @@ public class QuestionService {
     }
 
     // -------------------------------------------------------------------------
-    // Legacy CRUD (mantido para compatibilidade com ExamController)
+    // Legacy CRUD & Revisão (compatível com ExamController e GoalService)
     // -------------------------------------------------------------------------
 
+    @Transactional(readOnly = true)
+    public Page<QuestionDTO> findAll(
+            Integer subjectId,
+            QuestionStatus status,
+            QuestionDifficulty difficulty,
+            Pageable pageable) {
+        return questionRepository.findAllByFilters(subjectId, status, difficulty, pageable).map(this::toDTO);
+    }
+
+    @Transactional(readOnly = true)
     public Page<QuestionDTO> findAllBySubjectId(Integer subjectId, Pageable pageable, User loggedInUser) {
         return questionRepository.findAllBySubjectId(subjectId, pageable).map(this::toDTO);
     }
 
+    @Transactional(readOnly = true)
     public QuestionDTO findById(Integer id, User loggedInUser) {
-        Question q = questionRepository.findById(id).orElseThrow(() -> new RuntimeException("Question not found"));
+        Question q = questionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Questão não encontrada"));
         return toDTO(q);
     }
 
@@ -391,48 +418,74 @@ public class QuestionService {
     public QuestionDTO create(QuestionDTO dto, User loggedInUser) {
         Question question = new Question();
         question.setAuthor(loggedInUser);
-        return saveOrUpdate(question, dto);
+        Question saved = saveOrUpdateEntity(question, dto);
+        goalService.recordContribution(loggedInUser, GoalActionType.CREATE_QUESTION, saved.getSubject(), saved.getId());
+        return toDTO(saved);
     }
 
     @Transactional
     public QuestionDTO update(Integer id, QuestionDTO dto, User loggedInUser) {
-        Question question = questionRepository.findById(id).orElseThrow(() -> new RuntimeException("Question not found"));
+        Question question = questionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Questão não encontrada"));
 
-        boolean isAdmin = loggedInUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        boolean isAuthor = question.getAuthor().getId().equals(loggedInUser.getId());
+        boolean isAdmin = hasRole(loggedInUser, "ROLE_ADMIN");
+        boolean isAuthor = question.getAuthor() != null && question.getAuthor().getId().equals(loggedInUser.getId());
 
         if (!isAuthor && !isAdmin) {
-            throw new RuntimeException("Only the author or an admin can edit this question");
+            throw new ForbiddenException("Apenas o autor ou um administrador pode editar esta questão");
         }
 
-        if (question.getQuestionType() == QuestionType.MULTI_CHOICE || question.getQuestionType() == QuestionType.MULTIPLE_ANSWER) {
+        if (question.getQuestionType() == QuestionType.MULTI_CHOICE
+                || question.getQuestionType() == QuestionType.MULTIPLE_ANSWER) {
             alternativeRepository.deleteByQuestionId(question.getId());
+            alternativeRepository.flush();
         }
 
-        return saveOrUpdate(question, dto);
+        Question saved = saveOrUpdateEntity(question, dto);
+        return toDTO(saved);
+    }
+
+    @Transactional
+    public QuestionDTO review(Integer id, QuestionReviewDTO dto, User loggedInUser) {
+        Question question = questionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Questão não encontrada"));
+
+        question.setQuestionStatus(dto.getStatus());
+        Question saved = questionRepository.save(question);
+        goalService.recordContribution(loggedInUser, GoalActionType.REVIEW_QUESTION, saved.getSubject(), saved.getId());
+        return toDTO(saved);
     }
 
     @Transactional
     public void delete(Integer id, User loggedInUser) {
-        Question question = questionRepository.findById(id).orElseThrow(() -> new RuntimeException("Question not found"));
+        Question question = questionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Questão não encontrada"));
 
-        boolean isAdmin = loggedInUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        boolean isAuthor = question.getAuthor().getId().equals(loggedInUser.getId());
+        boolean isAdmin = hasRole(loggedInUser, "ROLE_ADMIN");
+        boolean isAuthor = question.getAuthor() != null && question.getAuthor().getId().equals(loggedInUser.getId());
 
         if (!isAuthor && !isAdmin) {
-            throw new RuntimeException("Only the author or an admin can delete this question");
+            throw new ForbiddenException("Apenas o autor ou um administrador pode excluir esta questão");
         }
 
         if (examQuestionRepository.existsByQuestionId(id)) {
-            throw new RuntimeException("Cannot delete question because it is used in an exam");
+            throw new ConflictException("Não é possível excluir a questão porque ela está vinculada a uma avaliação");
         }
 
+        List<QuestionAttachment> attachments = attachmentRepository.findAllByQuestionIdOrderByDisplayOrderAscIdAsc(id);
+        for (QuestionAttachment att : attachments) {
+            storageService.deleteKeySilently(att.getStorageKey());
+        }
+        attachmentRepository.deleteByQuestionId(id);
+        alternativeRepository.deleteByQuestionId(id);
         questionRepository.delete(question);
     }
 
-    private QuestionDTO saveOrUpdate(Question question, QuestionDTO dto) {
-        Subject subject = subjectRepository.findById(dto.getSubjectId()).orElseThrow(() -> new RuntimeException("Subject not found"));
-        MainTopic mainTopic = mainTopicRepository.findById(dto.getMainTopicId()).orElseThrow(() -> new RuntimeException("MainTopic not found"));
+    private Question saveOrUpdateEntity(Question question, QuestionDTO dto) {
+        Subject subject = subjectRepository.findById(dto.getSubjectId())
+                .orElseThrow(() -> new ResourceNotFoundException("Disciplina não encontrada"));
+        MainTopic mainTopic = mainTopicRepository.findById(dto.getMainTopicId())
+                .orElseThrow(() -> new ResourceNotFoundException("Tópico principal não encontrado"));
 
         question.setSubject(subject);
         question.setMainTopic(mainTopic);
@@ -442,14 +495,19 @@ public class QuestionService {
         question.setQuestionDifficulty(dto.getQuestionDifficulty());
         question.setQuestionExamModel(dto.getQuestionExamModel());
 
-        if (dto.getSubtopicIds() != null && !dto.getSubtopicIds().isEmpty()) {
-            List<Subtopic> subtopics = subtopicRepository.findAllById(dto.getSubtopicIds());
-            question.setSubtopics(new HashSet<>(subtopics));
+        if (dto.getSubtopicIds() != null) {
+            if (dto.getSubtopicIds().isEmpty()) {
+                question.setSubtopics(new HashSet<>());
+            } else {
+                List<Subtopic> subtopics = subtopicRepository.findAllById(dto.getSubtopicIds());
+                question.setSubtopics(new HashSet<>(subtopics));
+            }
         }
 
         Question saved = questionRepository.save(question);
 
-        if ((dto.getQuestionType() == QuestionType.MULTI_CHOICE || dto.getQuestionType() == QuestionType.MULTIPLE_ANSWER)
+        if ((dto.getQuestionType() == QuestionType.MULTI_CHOICE
+                || dto.getQuestionType() == QuestionType.MULTIPLE_ANSWER)
                 && dto.getAlternatives() != null) {
             for (QuestionAlternativeDTO altDto : dto.getAlternatives()) {
                 QuestionAlternative alt = new QuestionAlternative();
@@ -461,12 +519,20 @@ public class QuestionService {
             }
         }
 
-        return toDTO(saved);
+        return saved;
+    }
+
+    private boolean hasRole(User user, String role) {
+        return user.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(role));
     }
 
     private QuestionDTO toDTO(Question question) {
         QuestionDTO dto = new QuestionDTO();
         dto.setId(question.getId());
+        if (question.getAuthor() != null) {
+            dto.setAuthorId(question.getAuthor().getId());
+            dto.setAuthorName(question.getAuthor().getName());
+        }
         dto.setSubjectId(question.getSubject() != null ? question.getSubject().getId() : null);
         dto.setMainTopicId(question.getMainTopic() != null ? question.getMainTopic().getId() : null);
         dto.setQuestionType(question.getQuestionType());
@@ -479,7 +545,8 @@ public class QuestionService {
             dto.setSubtopicIds(question.getSubtopics().stream().map(Subtopic::getId).collect(Collectors.toSet()));
         }
 
-        if (question.getQuestionType() == QuestionType.MULTI_CHOICE || question.getQuestionType() == QuestionType.MULTIPLE_ANSWER) {
+        if (question.getQuestionType() == QuestionType.MULTI_CHOICE
+                || question.getQuestionType() == QuestionType.MULTIPLE_ANSWER) {
             List<QuestionAlternative> alternatives = alternativeRepository.findAllByQuestionId(question.getId());
             if (alternatives != null && !alternatives.isEmpty()) {
                 List<QuestionAlternativeDTO> altDtos = alternatives.stream().map(alt -> {
