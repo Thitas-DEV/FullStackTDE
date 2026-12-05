@@ -2,6 +2,7 @@ package com.unifan.FullStackTDE.controller;
 
 import com.unifan.FullStackTDE.dto.AuthDTO;
 import com.unifan.FullStackTDE.dto.RegisterDTO;
+import com.unifan.FullStackTDE.dto.UserResponseDTO;
 import com.unifan.FullStackTDE.model.Role;
 import com.unifan.FullStackTDE.model.User;
 import com.unifan.FullStackTDE.model.enums.UserRole;
@@ -9,6 +10,7 @@ import com.unifan.FullStackTDE.repository.RoleRepository;
 import com.unifan.FullStackTDE.repository.UserRepository;
 import com.unifan.FullStackTDE.security.TokenService;
 import com.unifan.FullStackTDE.service.RefreshTokenService;
+import com.unifan.FullStackTDE.service.UserService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -17,8 +19,10 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -48,13 +52,25 @@ public class AuthController {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private UserService userService;
+
+    @GetMapping("/me")
+    public ResponseEntity<UserResponseDTO> me(@AuthenticationPrincipal User user) {
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(userService.getProfileByEmail(user.getEmail()));
+    }
+
     @PostMapping("/login")
     public ResponseEntity<Map<String, String>> login(@RequestBody @Valid AuthDTO data) {
         var usernamePassword = new UsernamePasswordAuthenticationToken(data.getEmail(), data.getPassword());
         var auth = this.authenticationManager.authenticate(usernamePassword);
 
         User user = (User) auth.getPrincipal();
-        String accessToken = tokenService.generateToken(user);
+        Integer roleId = resolveRoleId(user);
+        String accessToken = tokenService.generateToken(user, roleId);
 
         ResponseCookie cookie;
         if (Boolean.TRUE.equals(data.getRememberMe())) {
@@ -82,7 +98,8 @@ public class AuthController {
         }
 
         var rotated = rotatedOptional.get();
-        String newAccessToken = tokenService.generateToken(rotated.user());
+        Integer roleId = resolveRoleId(rotated.user());
+        String newAccessToken = tokenService.generateToken(rotated.user(), roleId);
         ResponseCookie newRefreshCookie = refreshTokenService.buildRefreshCookie(rotated.rawRefreshToken());
 
         return ResponseEntity.ok()
@@ -133,5 +150,14 @@ public class AuthController {
         userRepository.save(user);
 
         return ResponseEntity.ok().build();
+    }
+
+    private Integer resolveRoleId(User user) {
+        if (user == null || user.getRole() == null) {
+            return null;
+        }
+        return roleRepository.findByName(user.getRole().name())
+                .map(Role::getId)
+                .orElse(null);
     }
 }

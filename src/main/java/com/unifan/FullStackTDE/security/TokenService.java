@@ -19,13 +19,23 @@ public class TokenService {
     private String secret;
 
     public String generateToken(User user) {
+        return generateToken(user, null);
+    }
+
+    public String generateToken(User user, Integer roleId) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(secret);
-            return JWT.create()
+            var builder = JWT.create()
                     .withIssuer("fullstacktde")
                     .withSubject(user.getEmail())
-                    .withExpiresAt(genExpirationDate())
-                    .sign(algorithm);
+                    .withExpiresAt(genExpirationDate());
+            if (user.getRole() != null) {
+                builder.withClaim("role", user.getRole().name());
+            }
+            if (roleId != null) {
+                builder.withClaim("roleId", roleId);
+            }
+            return builder.sign(algorithm);
         } catch (JWTCreationException exception) {
             throw new RuntimeException("Error while generating token", exception);
         }

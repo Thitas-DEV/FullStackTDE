@@ -2,9 +2,11 @@ package com.unifan.FullStackTDE.service;
 
 import com.unifan.FullStackTDE.dto.UserResponseDTO;
 import com.unifan.FullStackTDE.dto.UserUpdateDTO;
+import com.unifan.FullStackTDE.model.Course;
 import com.unifan.FullStackTDE.model.Role;
 import com.unifan.FullStackTDE.model.User;
 import com.unifan.FullStackTDE.model.enums.UserRole;
+import com.unifan.FullStackTDE.repository.CourseRepository;
 import com.unifan.FullStackTDE.repository.ExamRepository;
 import com.unifan.FullStackTDE.repository.QuestionRepository;
 import com.unifan.FullStackTDE.repository.RoleRepository;
@@ -14,6 +16,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 @Service
 public class UserService {
@@ -25,6 +32,9 @@ public class UserService {
     private RoleRepository roleRepository;
 
     @Autowired
+    private CourseRepository courseRepository;
+
+    @Autowired
     private QuestionRepository questionRepository;
 
     @Autowired
@@ -33,12 +43,23 @@ public class UserService {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Transactional(readOnly = true)
     public Page<UserResponseDTO> findAll(Pageable pageable) {
         return userRepository.findAll(pageable).map(this::toDTO);
     }
 
+    @Transactional(readOnly = true)
     public UserResponseDTO findById(Integer id) {
         User user = userRepository.findById(id).orElseThrow(() -> new RuntimeException("User not found"));
+        return toDTO(user);
+    }
+
+    @Transactional(readOnly = true)
+    public UserResponseDTO getProfileByEmail(String email) {
+        User user = (User) userRepository.findByEmail(email);
+        if (user == null) {
+            throw new RuntimeException("User not found");
+        }
         return toDTO(user);
     }
 
@@ -52,6 +73,7 @@ public class UserService {
         return toDTO(userRepository.save(user));
     }
 
+    @Transactional
     public UserResponseDTO update(Integer id, UserUpdateDTO dto, User loggedInUser) {
         User user = userRepository.findById(id).orElseThrow(() -> new RuntimeException("User not found"));
 
@@ -84,6 +106,11 @@ public class UserService {
             user.setRole(UserRole.valueOf(role.getName()));
         }
 
+        if (isAdmin && dto.getCourseIds() != null) {
+            List<Course> allocatedCourses = new ArrayList<>(courseRepository.findAllById(dto.getCourseIds()));
+            user.setCourses(allocatedCourses);
+        }
+
         return toDTO(userRepository.save(user));
     }
 
@@ -102,12 +129,24 @@ public class UserService {
         userRepository.delete(user);
     }
 
-    private UserResponseDTO toDTO(User user) {
+    public UserResponseDTO toDTO(User user) {
+        Integer roleId = null;
+        if (user.getRole() != null) {
+            roleId = roleRepository.findByName(user.getRole().name())
+                    .map(Role::getId)
+                    .orElse(null);
+        }
+        List<Integer> courseIds = user.getCourses() != null
+                ? user.getCourses().stream().map(Course::getId).toList()
+                : Collections.emptyList();
+
         return UserResponseDTO.builder()
                 .id(user.getId())
                 .name(user.getName())
                 .email(user.getEmail())
+                .roleId(roleId)
                 .roleName(user.getRole() != null ? user.getRole().name() : null)
+                .courseIds(courseIds)
                 .build();
     }
 }
