@@ -1,5 +1,6 @@
 package com.unifan.FullStackTDE.controller;
 
+import com.unifan.FullStackTDE.dto.UserProfileDTO;
 import com.unifan.FullStackTDE.dto.UserResponseDTO;
 import com.unifan.FullStackTDE.dto.UserUpdateDTO;
 import com.unifan.FullStackTDE.model.User;
@@ -31,8 +32,14 @@ public class UserController {
         return ResponseEntity.ok(userService.findById(id));
     }
 
+    @GetMapping("/me/profile")
+    public ResponseEntity<UserProfileDTO> getMyProfile(@AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.ok(userService.getDetailedProfile(loggedInUser.getId()));
+    }
+
     @PutMapping("/{id}")
-    public ResponseEntity<UserResponseDTO> update(@PathVariable Integer id, @RequestBody UserUpdateDTO data, @AuthenticationPrincipal User loggedInUser) {
+    public ResponseEntity<UserResponseDTO> update(@PathVariable Integer id, @RequestBody UserUpdateDTO data,
+            @AuthenticationPrincipal User loggedInUser) {
         return ResponseEntity.ok(userService.update(id, data, loggedInUser));
     }
 
@@ -41,5 +48,7 @@ public class UserController {
     public ResponseEntity<Void> delete(@PathVariable Integer id) {
         userService.delete(id);
         return ResponseEntity.noContent().build();
+
     }
+
 }

@@ -27,6 +27,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.unifan.FullStackTDE.model.Course;
+import com.unifan.FullStackTDE.repository.CourseRepository;
+import java.util.List;
 
 import java.util.Map;
 
@@ -51,6 +54,9 @@ public class AuthController {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private CourseRepository courseRepository;
 
     @Autowired
     private UserService userService;
@@ -146,6 +152,14 @@ public class AuthController {
         user.setEmail(data.getEmail());
         user.setPassword(passwordEncoder.encode(data.getPassword()));
         user.setRole(userRole);
+
+        if (data.getCourseId() != null) {
+            Course course = courseRepository.findById(data.getCourseId()).orElse(null);
+            if (course == null) {
+                return ResponseEntity.badRequest().body("courseId não é valido");
+            }
+            user.setCourses(List.of(course));
+        }
 
         userRepository.save(user);
 

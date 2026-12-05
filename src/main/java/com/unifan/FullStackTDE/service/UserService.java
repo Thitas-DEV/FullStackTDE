@@ -1,5 +1,10 @@
 package com.unifan.FullStackTDE.service;
 
+import com.unifan.FullStackTDE.dto.UserProfileDTO;
+import com.unifan.FullStackTDE.model.enums.QuestionStatus;
+import com.unifan.FullStackTDE.model.enums.Shift;
+import com.unifan.FullStackTDE.repository.CourseSubjectRepository;
+
 import com.unifan.FullStackTDE.dto.UserResponseDTO;
 import com.unifan.FullStackTDE.dto.UserUpdateDTO;
 import com.unifan.FullStackTDE.model.Course;
@@ -43,6 +48,9 @@ public class UserService {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private CourseSubjectRepository courseSubjectRepository;
+
     @Transactional(readOnly = true)
     public Page<UserResponseDTO> findAll(Pageable pageable) {
         return userRepository.findAll(pageable).map(this::toDTO);
@@ -63,6 +71,53 @@ public class UserService {
         return toDTO(user);
     }
 
+    @Transactional(readOnly = true)
+    public UserProfileDTO getDetailedProfile(Integer userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        Integer roleId = user.getRole() != null
+                ? roleRepository.findByName(user.getRole().name()).map(Role::getId).orElse(null)
+                : null;
+
+        String courseRoleLabel = user.getRole() == UserRole.COORDENADOR ? "Coordenador" : "Professor";
+
+        List<UserProfileDTO.AllocatedCourseDTO> allocatedCourses = user.getCourses() == null
+                ? Collections.emptyList()
+                : user.getCourses().stream().map(course -> {
+                    List<String> shifts = courseSubjectRepository
+                            .findAllByCourseIdOrderBySubjectNameAsc(course.getId())
+                            .stream()
+                            .map(cs -> cs.getSubject().getShift())
+                            .distinct()
+                            .map(shift -> shift == Shift.VESPERTINO ? "Vespertino" : "Noturno")
+                            .toList();
+
+                    return UserProfileDTO.AllocatedCourseDTO.builder()
+                            .id(course.getId())
+                            .code(String.format("CRS-%03d", course.getId()))
+                            .name(course.getName())
+                            .shifts(shifts)
+                            .role(courseRoleLabel)
+                            .build();
+                }).toList();
+
+        return UserProfileDTO.builder()
+                .id(user.getId())
+                .name(user.getName())
+                .email(user.getEmail())
+                .roleId(roleId)
+                .roleName(user.getRole() != null ? user.getRole().name() : null)
+                .createdAt(user.getCreatedAt())
+                .allocatedCourses(allocatedCourses)
+                .authoredQuestionsCount(questionRepository.countByAuthorId(userId))
+                .approvedQuestionsCount(
+                        questionRepository.countByAuthorIdAndQuestionStatus(userId, QuestionStatus.APPROVED))
+                .pendingQuestionsCount(
+                        questionRepository.countByAuthorIdAndQuestionStatus(userId, QuestionStatus.AWAIT_REVISION))
+                .build();
+    }
+
     public UserResponseDTO create(User user, Integer roleId) {
         if (userRepository.existsByEmail(user.getEmail())) {
             throw new RuntimeException("Email already in use");
@@ -78,13 +133,14 @@ public class UserService {
         User user = userRepository.findById(id).orElseThrow(() -> new RuntimeException("User not found"));
 
         boolean isAdmin = loggedInUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        
+
         if (!isAdmin && !user.getId().equals(loggedInUser.getId())) {
             throw new RuntimeException("You can only update your own profile");
         }
 
-        if (dto.getName() != null) user.setName(dto.getName());
-        
+        if (dto.getName() != null)
+            user.setName(dto.getName());
+
         if (dto.getEmail() != null && !dto.getEmail().equals(user.getEmail())) {
             if (userRepository.existsByEmail(dto.getEmail())) {
                 throw new RuntimeException("Email already in use");
@@ -94,7 +150,8 @@ public class UserService {
 
         if (dto.getPassword() != null) {
             if (!isAdmin) {
-                if (dto.getOldPassword() == null || !passwordEncoder.matches(dto.getOldPassword(), user.getPassword())) {
+                if (dto.getOldPassword() == null
+                        || !passwordEncoder.matches(dto.getOldPassword(), user.getPassword())) {
                     throw new RuntimeException("Old password is required and must match");
                 }
             }
@@ -102,7 +159,8 @@ public class UserService {
         }
 
         if (isAdmin && dto.getRoleId() != null) {
-            Role role = roleRepository.findById(dto.getRoleId()).orElseThrow(() -> new RuntimeException("Role not found"));
+            Role role = roleRepository.findById(dto.getRoleId())
+                    .orElseThrow(() -> new RuntimeException("Role not found"));
             user.setRole(UserRole.valueOf(role.getName()));
         }
 
@@ -116,16 +174,17 @@ public class UserService {
 
     public void delete(Integer id) {
         User user = userRepository.findById(id).orElseThrow(() -> new RuntimeException("User not found"));
-        
-        // Regra do TDE: Apenas um usuário admin pode remover outro usuário, 
-        // desde que o usuário removido não possua questões e avaliações criadas por ele;
+
+        // Regra do TDE: Apenas um usuário admin pode remover outro usuário,
+        // desde que o usuário removido não possua questões e avaliações criadas por
+        // ele;
         boolean hasQuestions = questionRepository.existsByAuthorId(id);
         boolean hasExams = examRepository.existsByAuthorId(id);
-        
+
         if (hasQuestions || hasExams) {
             throw new RuntimeException("Cannot delete user with associated questions or exams");
         }
-        
+
         userRepository.delete(user);
     }
 

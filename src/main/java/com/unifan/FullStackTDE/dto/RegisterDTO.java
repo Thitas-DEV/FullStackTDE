@@ -17,4 +17,6 @@ public class RegisterDTO {
     private String password;
     
     private Integer roleId;
+
+    private Integer courseId;
 }
