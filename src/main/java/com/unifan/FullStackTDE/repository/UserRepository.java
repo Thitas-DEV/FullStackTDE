@@ -26,4 +26,7 @@ public interface UserRepository extends JpaRepository<User, Integer> {
 
     @Query("SELECT s FROM User u JOIN u.subjects s WHERE u.id = :userId ORDER BY s.name ASC")
     List<Subject> findSubjectsByUserId(@Param("userId") Integer userId);
+
+    @Query("SELECT DISTINCT u FROM User u LEFT JOIN FETCH u.courses WHERE u.role IN (:roles) ORDER BY u.name ASC")
+    List<User> findAllByRoleInWithCourses(@Param("roles") List<UserRole> roles);
 }

@@ -10,6 +10,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -46,5 +47,28 @@ public class GoalController {
     @GetMapping("/milestones")
     public ResponseEntity<List<MilestoneDTO>> getMilestones(@AuthenticationPrincipal User loggedInUser) {
         return ResponseEntity.ok(goalService.getMilestones(loggedInUser));
+    }
+
+    @GetMapping("/calendar")
+    public ResponseEntity<CalendarMonthResponseDTO> getMonthlyCalendar(
+            @RequestParam(required = false) Integer year,
+            @RequestParam(required = false) Integer month,
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.ok(goalService.getMonthlyCalendar(loggedInUser, year, month));
+    }
+
+    @GetMapping("/leaderboard")
+    public ResponseEntity<List<LeaderboardEntryDTO>> getLeaderboard(
+            @RequestParam(defaultValue = "5") int limit,
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.ok(goalService.getLeaderboard(loggedInUser, limit));
+    }
+
+    @PostMapping("/me/freeze")
+    public ResponseEntity<ApiMessageResponse> freezeToday(
+            @RequestParam(required = false) LocalDate date,
+            @AuthenticationPrincipal User loggedInUser) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(goalService.freezeDay(loggedInUser, date));
     }
 }

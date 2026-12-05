@@ -33,6 +33,15 @@ public class UserStreak {
     @Column(name = "last_completed_date")
     private LocalDate lastCompletedDate;
 
+    @Column(name = "current_streak_start_date")
+    private LocalDate currentStreakStartDate;
+
+    @Column(name = "longest_streak_start_date")
+    private LocalDate longestStreakStartDate;
+
+    @Column(name = "longest_streak_end_date")
+    private LocalDate longestStreakEndDate;
+
     @Column(name = "total_daily_goals_completed", nullable = false)
     @Builder.Default
     private int totalDailyGoalsCompleted = 0;
