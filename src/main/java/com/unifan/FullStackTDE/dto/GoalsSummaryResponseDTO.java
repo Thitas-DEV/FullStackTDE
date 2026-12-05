@@ -13,6 +13,7 @@ import java.util.List;
 @AllArgsConstructor
 public class GoalsSummaryResponseDTO {
     private GoalItemDTO dailyGoal;
+    private List<GoalItemDTO> dailyGoals;
     private List<GoalItemDTO> weeklyGoals;
     private StreakDTO streak;
     private List<DailyHistoryItemDTO> last7Days;

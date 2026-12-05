@@ -1,11 +1,13 @@
 package com.unifan.FullStackTDE.service;
 
 import com.unifan.FullStackTDE.dto.*;
+import com.unifan.FullStackTDE.exception.BusinessException;
 import com.unifan.FullStackTDE.exception.ResourceNotFoundException;
 import com.unifan.FullStackTDE.model.*;
 import com.unifan.FullStackTDE.model.enums.GoalActionType;
 import com.unifan.FullStackTDE.model.enums.GoalPeriod;
 import com.unifan.FullStackTDE.model.enums.QuestionStatus;
+import com.unifan.FullStackTDE.model.enums.UserRole;
 import com.unifan.FullStackTDE.repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -16,21 +18,26 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 public class GoalService {
 
-    private static final int DEFAULT_DAILY_TARGET = 2;
+    private static final int DEFAULT_DAILY_CREATE_TARGET = 1;
+    private static final int DEFAULT_DAILY_REVIEW_TARGET = 2;
     private static final int DEFAULT_WEEKLY_REVIEW_TARGET = 5;
     private static final int DEFAULT_WEEKLY_CREATE_TARGET = 3;
+
+    private static final String[] PT_MONTHS = {
+            "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
+            "Jul", "Ago", "Set", "Out", "Nov", "Dez"
+    };
 
     private final UserGoalRepository userGoalRepository;
     private final UserContributionLogRepository contributionLogRepository;
     private final UserStreakRepository userStreakRepository;
+    private final UserStreakFreezeRepository streakFreezeRepository;
     private final UserRepository userRepository;
     private final SubjectRepository subjectRepository;
     private final QuestionRepository questionRepository;
@@ -41,6 +48,7 @@ public class GoalService {
             UserGoalRepository userGoalRepository,
             UserContributionLogRepository contributionLogRepository,
             UserStreakRepository userStreakRepository,
+            UserStreakFreezeRepository streakFreezeRepository,
             UserRepository userRepository,
             SubjectRepository subjectRepository,
             QuestionRepository questionRepository) {
@@ -48,6 +56,7 @@ public class GoalService {
                 userGoalRepository,
                 contributionLogRepository,
                 userStreakRepository,
+                streakFreezeRepository,
                 userRepository,
                 subjectRepository,
                 questionRepository,
@@ -59,6 +68,7 @@ public class GoalService {
             UserGoalRepository userGoalRepository,
             UserContributionLogRepository contributionLogRepository,
             UserStreakRepository userStreakRepository,
+            UserStreakFreezeRepository streakFreezeRepository,
             UserRepository userRepository,
             SubjectRepository subjectRepository,
             QuestionRepository questionRepository,
@@ -66,6 +76,7 @@ public class GoalService {
         this.userGoalRepository = userGoalRepository;
         this.contributionLogRepository = contributionLogRepository;
         this.userStreakRepository = userStreakRepository;
+        this.streakFreezeRepository = streakFreezeRepository;
         this.userRepository = userRepository;
         this.subjectRepository = subjectRepository;
         this.questionRepository = questionRepository;
@@ -86,15 +97,187 @@ public class GoalService {
         return buildMilestones(userId, streak);
     }
 
+    @Transactional(readOnly = true)
+    public CalendarMonthResponseDTO getMonthlyCalendar(User loggedInUser, Integer year, Integer month) {
+        LocalDate today = LocalDate.now(clock);
+        int targetYear = year != null ? year : today.getYear();
+        int targetMonth = month != null ? month : today.getMonthValue();
+
+        if (targetMonth < 1 || targetMonth > 12) {
+            throw new BusinessException("Mês inválido: informe um valor entre 1 e 12");
+        }
+        if (targetYear < 2000 || targetYear > 2100) {
+            throw new BusinessException("Ano inválido");
+        }
+
+        LocalDate firstDay = LocalDate.of(targetYear, targetMonth, 1);
+        LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
+        Integer userId = loggedInUser.getId();
+
+        Map<LocalDate, Boolean> completedByDate = userGoalRepository
+                .findAllByUserIdAndPeriodAndGoalDateBetween(userId, GoalPeriod.DAILY, firstDay, lastDay)
+                .stream()
+                .collect(Collectors.toMap(
+                        UserGoal::getGoalDate,
+                        UserGoal::isCompleted,
+                        (a, b) -> a || b
+                ));
+
+        Set<LocalDate> frozenDates = streakFreezeRepository
+                .findAllByUserIdAndFreezeDateBetween(userId, firstDay, lastDay)
+                .stream()
+                .map(UserStreakFreeze::getFreezeDate)
+                .collect(Collectors.toSet());
+
+        Map<LocalDate, Long> countsByDate = contributionLogRepository
+                .findAllByUserIdAndContributionDateBetween(userId, firstDay, lastDay)
+                .stream()
+                .collect(Collectors.groupingBy(UserContributionLog::getContributionDate, Collectors.counting()));
+
+        List<CalendarDayDTO> days = new ArrayList<>(firstDay.lengthOfMonth());
+        String monthShort = PT_MONTHS[targetMonth - 1];
+
+        for (int dayNum = 1; dayNum <= firstDay.lengthOfMonth(); dayNum++) {
+            LocalDate date = firstDay.withDayOfMonth(dayNum);
+            long count = countsByDate.getOrDefault(date, 0L);
+            boolean done = completedByDate.getOrDefault(date, false);
+            boolean frozen = frozenDates.contains(date);
+            String ddMmm = String.format("%02d %s", dayNum, monthShort);
+
+            String status;
+            String tooltip;
+            if (done) {
+                status = "done";
+                tooltip = ddMmm + ": Sequência mantida! " + count + (count == 1 ? " contribuição" : " contribuições");
+            } else if (frozen) {
+                status = "frozen";
+                tooltip = ddMmm + ": Congelamento usado! Sequência protegida";
+            } else if (date.equals(today)) {
+                status = "today";
+                tooltip = ddMmm + ": Hoje! Conclua 1 missão diária para garantir o dia";
+            } else {
+                status = "empty";
+                tooltip = count > 0
+                        ? ddMmm + ": " + count + (count == 1 ? " contribuição parcial" : " contribuições parciais")
+                        : null;
+            }
+
+            days.add(CalendarDayDTO.builder()
+                    .day(dayNum)
+                    .date(date)
+                    .status(status)
+                    .contributionsCount(count)
+                    .tooltip(tooltip)
+                    .build());
+        }
+
+        int firstDayOfWeek = firstDay.getDayOfWeek().getValue() % 7;
+
+        return CalendarMonthResponseDTO.builder()
+                .year(targetYear)
+                .month(targetMonth)
+                .label(monthShort + " " + targetYear)
+                .firstDayOfWeek(firstDayOfWeek)
+                .days(days)
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public List<LeaderboardEntryDTO> getLeaderboard(User loggedInUser, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        LocalDate today = LocalDate.now(clock);
+
+        List<User> faculty = userRepository.findAllByRoleInWithCourses(
+                List.of(UserRole.PROFESSOR, UserRole.COORDENADOR));
+
+        Map<Integer, UserStreak> streakByUserId = userStreakRepository.findAll().stream()
+                .filter(s -> s.getUser() != null && s.getUser().getId() != null)
+                .collect(Collectors.toMap(
+                        s -> s.getUser().getId(),
+                        s -> s,
+                        (a, b) -> a
+                ));
+
+        record RankedUser(User user, int effectiveStreak, int totalContributions) {}
+
+        List<RankedUser> ranked = faculty.stream()
+                .map(u -> {
+                    UserStreak s = streakByUserId.get(u.getId());
+                    int effective = computeEffectiveStreakDays(u.getId(), s, today);
+                    int totalContrib = s != null ? s.getTotalContributions() : 0;
+                    return new RankedUser(u, effective, totalContrib);
+                })
+                .sorted(Comparator
+                        .comparingInt(RankedUser::effectiveStreak).reversed()
+                        .thenComparing(Comparator.comparingInt(RankedUser::totalContributions).reversed())
+                        .thenComparing(ru -> ru.user().getName(), String.CASE_INSENSITIVE_ORDER))
+                .limit(safeLimit)
+                .toList();
+
+        List<LeaderboardEntryDTO> result = new ArrayList<>(ranked.size());
+        for (int i = 0; i < ranked.size(); i++) {
+            RankedUser ru = ranked.get(i);
+            User u = ru.user();
+            String department = (u.getCourses() != null && !u.getCourses().isEmpty())
+                    ? u.getCourses().get(0).getName()
+                    : "Corpo Docente";
+
+            result.add(LeaderboardEntryDTO.builder()
+                    .rank(i + 1)
+                    .userId(u.getId())
+                    .name(u.getName())
+                    .handle(buildHandle(u))
+                    .department(department)
+                    .initials(buildInitials(u.getName()))
+                    .streakDays(ru.effectiveStreak())
+                    .isCurrentUser(loggedInUser != null && u.getId().equals(loggedInUser.getId()))
+                    .build());
+        }
+        return result;
+    }
+
+    @Transactional
+    public ApiMessageResponse freezeDay(User loggedInUser, LocalDate date) {
+        User user = resolveUser(loggedInUser);
+        LocalDate targetDate = date != null ? date : LocalDate.now(clock);
+
+        if (streakFreezeRepository.existsByUserIdAndFreezeDate(user.getId(), targetDate)) {
+            return ApiMessageResponse.of("Este dia já está protegido por congelamento", targetDate);
+        }
+
+        UserStreakFreeze freeze = UserStreakFreeze.builder()
+                .user(user)
+                .freezeDate(targetDate)
+                .createdAt(clock.instant())
+                .build();
+        streakFreezeRepository.save(freeze);
+
+        return ApiMessageResponse.of("Congelamento registrado com sucesso", targetDate);
+    }
+
     @Transactional
     public DailyGoalUpdateResponseDTO updateDailyTarget(User loggedInUser, UpdateDailyTargetDTO dto) {
         User user = resolveUser(loggedInUser);
         LocalDate today = LocalDate.now(clock);
-        UserGoal dailyGoal = ensureDailyGoal(user, today);
+        List<UserGoal> dailyGoals = ensureDailyGoals(user, today);
 
-        if (dto.getActionType() != null) {
-            dailyGoal.setActionType(dto.getActionType());
+        GoalActionType targetActionType = dto.getActionType() != null
+                ? dto.getActionType()
+                : GoalActionType.REVIEW_QUESTION;
+
+        UserGoal dailyGoal = dailyGoals.stream()
+                .filter(g -> g.getActionType() == targetActionType)
+                .findFirst()
+                .orElseGet(() -> pickPrimaryDailyGoal(dailyGoals));
+
+        if (dto.getActionType() != null && dailyGoal.getActionType() != dto.getActionType()) {
+            boolean collision = dailyGoals.stream()
+                    .anyMatch(g -> !g.getId().equals(dailyGoal.getId()) && g.getActionType() == dto.getActionType());
+            if (!collision) {
+                dailyGoal.setActionType(dto.getActionType());
+            }
         }
+
         if (dto.getSubjectId() != null) {
             if (dto.getSubjectId() <= 0) {
                 dailyGoal.setSubject(null);
@@ -168,17 +351,19 @@ public class GoalService {
         UserStreak streak = ensureStreak(user);
         streak.setTotalContributions(streak.getTotalContributions() + 1);
 
-        UserGoal dailyGoal = ensureDailyGoal(user, today);
+        List<UserGoal> dailyGoals = ensureDailyGoals(user, today);
         List<UserGoal> weeklyGoals = ensureWeeklyGoals(user, today);
 
         boolean dailyGoalCompletedNow = false;
-        if (matchesDailyGoal(dailyGoal, actionType, subject)) {
-            dailyGoal.setCurrentCount(dailyGoal.getCurrentCount() + 1);
-            if (!dailyGoal.isCompleted() && dailyGoal.getCurrentCount() >= dailyGoal.getTargetCount()) {
-                markDailyGoalCompleted(dailyGoal, streak, today);
-                dailyGoalCompletedNow = true;
+        for (UserGoal dailyGoal : dailyGoals) {
+            if (matchesDailyGoal(dailyGoal, actionType, subject)) {
+                dailyGoal.setCurrentCount(dailyGoal.getCurrentCount() + 1);
+                if (!dailyGoal.isCompleted() && dailyGoal.getCurrentCount() >= dailyGoal.getTargetCount()) {
+                    markDailyGoalCompleted(dailyGoal, streak, today);
+                    dailyGoalCompletedNow = true;
+                }
+                userGoalRepository.save(dailyGoal);
             }
-            userGoalRepository.save(dailyGoal);
         }
 
         for (UserGoal weeklyGoal : weeklyGoals) {
@@ -207,17 +392,19 @@ public class GoalService {
     }
 
     private GoalsSummaryResponseDTO buildSummary(User user, LocalDate today) {
-        UserGoal dailyGoal = ensureDailyGoal(user, today);
+        List<UserGoal> dailyGoals = ensureDailyGoals(user, today);
         List<UserGoal> weeklyGoals = ensureWeeklyGoals(user, today);
         UserStreak streak = userStreakRepository.findByUserId(user.getId()).orElse(null);
 
+        UserGoal primaryDaily = pickPrimaryDailyGoal(dailyGoals);
         List<DailyHistoryItemDTO> last7Days = buildLast7Days(user.getId(), today);
         List<MilestoneDTO> milestones = buildMilestones(user.getId(), streak);
 
         return GoalsSummaryResponseDTO.builder()
-                .dailyGoal(toGoalItemDTO(dailyGoal))
+                .dailyGoal(primaryDaily != null ? toGoalItemDTO(primaryDaily) : null)
+                .dailyGoals(dailyGoals.stream().map(this::toGoalItemDTO).toList())
                 .weeklyGoals(weeklyGoals.stream().map(this::toGoalItemDTO).toList())
-                .streak(toStreakDTO(streak, today))
+                .streak(toStreakDTO(user.getId(), streak, today))
                 .last7Days(last7Days)
                 .milestones(milestones)
                 .build();
@@ -228,26 +415,65 @@ public class GoalService {
                 .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
     }
 
-    private UserGoal ensureDailyGoal(User user, LocalDate today) {
-        return userGoalRepository.findFirstByUserIdAndPeriodAndGoalDateOrderByIdAsc(
-                        user.getId(), GoalPeriod.DAILY, today)
-                .orElseGet(() -> {
-                    Subject chosenSubject = pickSubjectForDailyGoal(user.getId(), today);
-                    String title = buildGoalTitle(GoalActionType.REVIEW_QUESTION, DEFAULT_DAILY_TARGET, chosenSubject, GoalPeriod.DAILY);
-                    UserGoal goal = UserGoal.builder()
-                            .user(user)
-                            .subject(chosenSubject)
-                            .actionType(GoalActionType.REVIEW_QUESTION)
-                            .period(GoalPeriod.DAILY)
-                            .title(title)
-                            .targetCount(DEFAULT_DAILY_TARGET)
-                            .currentCount(0)
-                            .goalDate(today)
-                            .completed(false)
-                            .createdAt(clock.instant())
-                            .build();
-                    return userGoalRepository.save(goal);
-                });
+    private List<UserGoal> ensureDailyGoals(User user, LocalDate today) {
+        List<UserGoal> existing = userGoalRepository.findAllByUserIdAndPeriodAndGoalDateOrderByIdAsc(
+                user.getId(), GoalPeriod.DAILY, today);
+
+        boolean hasCreate = existing.stream().anyMatch(g -> g.getActionType() == GoalActionType.CREATE_QUESTION);
+        boolean hasReview = existing.stream().anyMatch(g -> g.getActionType() == GoalActionType.REVIEW_QUESTION);
+
+        if (hasCreate && hasReview) {
+            return existing;
+        }
+
+        Subject chosenSubject = existing.stream()
+                .map(UserGoal::getSubject)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElseGet(() -> pickSubjectForDailyGoal(user.getId(), today));
+
+        List<UserGoal> result = new ArrayList<>(existing);
+
+        if (!hasCreate) {
+            UserGoal dailyCreate = UserGoal.builder()
+                    .user(user)
+                    .subject(chosenSubject)
+                    .actionType(GoalActionType.CREATE_QUESTION)
+                    .period(GoalPeriod.DAILY)
+                    .title(buildGoalTitle(GoalActionType.CREATE_QUESTION, DEFAULT_DAILY_CREATE_TARGET, chosenSubject, GoalPeriod.DAILY))
+                    .targetCount(DEFAULT_DAILY_CREATE_TARGET)
+                    .currentCount(0)
+                    .goalDate(today)
+                    .completed(false)
+                    .createdAt(clock.instant())
+                    .build();
+            result.add(userGoalRepository.save(dailyCreate));
+        }
+
+        if (!hasReview) {
+            UserGoal dailyReview = UserGoal.builder()
+                    .user(user)
+                    .subject(chosenSubject)
+                    .actionType(GoalActionType.REVIEW_QUESTION)
+                    .period(GoalPeriod.DAILY)
+                    .title(buildGoalTitle(GoalActionType.REVIEW_QUESTION, DEFAULT_DAILY_REVIEW_TARGET, chosenSubject, GoalPeriod.DAILY))
+                    .targetCount(DEFAULT_DAILY_REVIEW_TARGET)
+                    .currentCount(0)
+                    .goalDate(today)
+                    .completed(false)
+                    .createdAt(clock.instant())
+                    .build();
+            result.add(userGoalRepository.save(dailyReview));
+        }
+
+        return result;
+    }
+
+    private UserGoal pickPrimaryDailyGoal(List<UserGoal> dailyGoals) {
+        return dailyGoals.stream()
+                .filter(g -> g.getActionType() == GoalActionType.REVIEW_QUESTION)
+                .findFirst()
+                .orElse(dailyGoals.isEmpty() ? null : dailyGoals.get(0));
     }
 
     private List<UserGoal> ensureWeeklyGoals(User user, LocalDate today) {
@@ -333,40 +559,109 @@ public class GoalService {
 
         LocalDate lastCompleted = streak.getLastCompletedDate();
         if (!today.equals(lastCompleted)) {
-            int nextStreak = today.minusDays(1).equals(lastCompleted)
-                    ? streak.getCurrentStreak() + 1
-                    : 1;
+            boolean continues = isStreakContinuousUpTo(dailyGoal.getUser().getId(), lastCompleted, today);
+            int nextStreak = continues ? streak.getCurrentStreak() + 1 : 1;
+
             streak.setCurrentStreak(nextStreak);
-            if (nextStreak > streak.getLongestStreak()) {
+            if (!continues || streak.getCurrentStreakStartDate() == null) {
+                streak.setCurrentStreakStartDate(today);
+            }
+
+            if (nextStreak > streak.getLongestStreak() || streak.getLongestStreakEndDate() == null) {
                 streak.setLongestStreak(nextStreak);
+                streak.setLongestStreakStartDate(streak.getCurrentStreakStartDate());
+                streak.setLongestStreakEndDate(today);
             }
             streak.setLastCompletedDate(today);
             streak.setTotalDailyGoalsCompleted(streak.getTotalDailyGoalsCompleted() + 1);
         }
     }
 
-    private StreakDTO toStreakDTO(UserStreak streak, LocalDate today) {
+    private boolean isStreakContinuousUpTo(Integer userId, LocalDate lastCompleted, LocalDate referenceDay) {
+        if (lastCompleted == null) {
+            return false;
+        }
+        if (lastCompleted.equals(referenceDay) || lastCompleted.equals(referenceDay.minusDays(1))) {
+            return true;
+        }
+        if (lastCompleted.isAfter(referenceDay)) {
+            return false;
+        }
+
+        LocalDate gapStart = lastCompleted.plusDays(1);
+        LocalDate gapEnd = referenceDay.minusDays(1);
+        Set<LocalDate> frozenDates = streakFreezeRepository
+                .findAllByUserIdAndFreezeDateBetween(userId, gapStart, gapEnd)
+                .stream()
+                .map(UserStreakFreeze::getFreezeDate)
+                .collect(Collectors.toSet());
+
+        for (LocalDate d = gapStart; !d.isAfter(gapEnd); d = d.plusDays(1)) {
+            if (!frozenDates.contains(d)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private int computeEffectiveStreakDays(Integer userId, UserStreak streak, LocalDate today) {
+        if (streak == null || streak.getCurrentStreak() <= 0 || streak.getLastCompletedDate() == null) {
+            return 0;
+        }
+        LocalDate lastDate = streak.getLastCompletedDate();
+        if (today.equals(lastDate)) {
+            return streak.getCurrentStreak();
+        }
+        return isStreakContinuousUpTo(userId, lastDate, today) ? streak.getCurrentStreak() : 0;
+    }
+
+    private StreakDTO toStreakDTO(Integer userId, UserStreak streak, LocalDate today) {
+        LocalDate weekStart = today.with(DayOfWeek.MONDAY);
+        long weeklyActionsCount = contributionLogRepository
+                .findAllByUserIdAndContributionDateBetween(userId, weekStart, today)
+                .size();
+
+        LocalDate monthStart = today.withDayOfMonth(1);
+        LocalDate monthEnd = today.withDayOfMonth(today.lengthOfMonth());
+        int activeDaysThisMonth = (int) userGoalRepository
+                .findAllByUserIdAndPeriodAndGoalDateBetween(userId, GoalPeriod.DAILY, monthStart, monthEnd)
+                .stream()
+                .filter(UserGoal::isCompleted)
+                .map(UserGoal::getGoalDate)
+                .distinct()
+                .count();
+
         if (streak == null) {
             return StreakDTO.builder()
                     .currentDays(0)
                     .longestDays(0)
                     .completedToday(false)
                     .lastCompletedDate(null)
+                    .currentStreakStartDate(null)
+                    .longestStreakStartDate(null)
+                    .longestStreakEndDate(null)
                     .totalDailyGoalsCompleted(0)
                     .totalContributions(0)
+                    .weeklyActionsCount(weeklyActionsCount)
+                    .activeDaysThisMonth(activeDaysThisMonth)
                     .build();
         }
+
+        int effectiveDays = computeEffectiveStreakDays(userId, streak, today);
         LocalDate lastDate = streak.getLastCompletedDate();
-        boolean active = today.equals(lastDate) || today.minusDays(1).equals(lastDate);
-        int effectiveDays = active ? streak.getCurrentStreak() : 0;
 
         return StreakDTO.builder()
                 .currentDays(effectiveDays)
                 .longestDays(streak.getLongestStreak())
                 .completedToday(today.equals(lastDate))
                 .lastCompletedDate(lastDate)
+                .currentStreakStartDate(effectiveDays > 0 ? streak.getCurrentStreakStartDate() : null)
+                .longestStreakStartDate(streak.getLongestStreakStartDate())
+                .longestStreakEndDate(streak.getLongestStreakEndDate())
                 .totalDailyGoalsCompleted(streak.getTotalDailyGoalsCompleted())
                 .totalContributions(streak.getTotalContributions())
+                .weeklyActionsCount(weeklyActionsCount)
+                .activeDaysThisMonth(activeDaysThisMonth)
                 .build();
     }
 
@@ -482,5 +777,29 @@ public class GoalService {
             context = subject != null ? " em " + subject.getName() : " no banco acadêmico";
         }
         return verb + " " + targetCount + " " + noun + context;
+    }
+
+    private String buildHandle(User user) {
+        if (user.getEmail() != null && user.getEmail().contains("@")) {
+            return "@" + user.getEmail().substring(0, user.getEmail().indexOf('@'));
+        }
+        String sanitized = user.getName() != null
+                ? user.getName().trim().toLowerCase().replaceAll("\\s+", "_")
+                : "docente";
+        return "@" + sanitized;
+    }
+
+    private String buildInitials(String name) {
+        if (name == null || name.isBlank()) {
+            return "PR";
+        }
+        String[] parts = name.trim().split("\\s+");
+        if (parts.length == 1) {
+            String p = parts[0].toUpperCase();
+            return p.length() >= 2 ? p.substring(0, 2) : p;
+        }
+        char first = Character.toUpperCase(parts[0].charAt(0));
+        char last = Character.toUpperCase(parts[parts.length - 1].charAt(0));
+        return "" + first + last;
     }
 }

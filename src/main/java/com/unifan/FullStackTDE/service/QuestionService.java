@@ -235,6 +235,12 @@ public class QuestionService {
             question.setSubtopics(new HashSet<>());
         }
 
+        if (question.getMainTopic() == null) {
+            mainTopicRepository.findAll().stream()
+                    .findFirst()
+                    .ifPresent(question::setMainTopic);
+        }
+
         Question saved = questionRepository.save(question);
 
         // Always persist all alternatives (even when switching formats, so no data is ever lost)

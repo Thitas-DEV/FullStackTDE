@@ -16,6 +16,11 @@ public class StreakDTO {
     private int longestDays;
     private boolean completedToday;
     private LocalDate lastCompletedDate;
+    private LocalDate currentStreakStartDate;
+    private LocalDate longestStreakStartDate;
+    private LocalDate longestStreakEndDate;
     private int totalDailyGoalsCompleted;
     private int totalContributions;
+    private long weeklyActionsCount;
+    private int activeDaysThisMonth;
 }

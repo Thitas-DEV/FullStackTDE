@@ -59,6 +59,9 @@ public class UserService {
     private UserStreakRepository userStreakRepository;
 
     @Autowired
+    private UserStreakFreezeRepository userStreakFreezeRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -227,6 +230,7 @@ public class UserService {
         refreshTokenRepository.deleteByUserId(id);
         contributionLogRepository.deleteByUserId(id);
         userGoalRepository.deleteByUserId(id);
+        userStreakFreezeRepository.deleteByUserId(id);
         userStreakRepository.deleteByUserId(id);
         userRepository.delete(user);
     }
