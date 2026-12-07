@@ -33,6 +33,10 @@ public class Exam {
     @JoinColumn(name = "subject_id", nullable = false)
     private Subject subject;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "deadline_id")
+    private ExamDeadline deadline;
+
     @CreationTimestamp
     @Column(name = "created_at")
     private ZonedDateTime createdAt;
@@ -71,6 +75,20 @@ public class Exam {
     @Column(name = "exam_status")
     @Builder.Default
     private ExamStatus status = ExamStatus.DRAFT;
+
+    @Column(name = "review_feedback", columnDefinition = "text")
+    private String reviewFeedback;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewed_by_id")
+    private User reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private ZonedDateTime reviewedAt;
+
+    @Column(name = "revision_count")
+    @Builder.Default
+    private Integer revisionCount = 0;
 
     @Column(name = "mcq_count", nullable = false)
     @Builder.Default

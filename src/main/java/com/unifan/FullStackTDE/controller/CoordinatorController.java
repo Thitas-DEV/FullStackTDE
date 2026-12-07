@@ -1,9 +1,13 @@
 package com.unifan.FullStackTDE.controller;
 
 import com.unifan.FullStackTDE.dto.ApiMessageResponse;
+import com.unifan.FullStackTDE.dto.CoordinatorExamDecisionDTO;
+import com.unifan.FullStackTDE.dto.CoordinatorExamReviewDTO;
 import com.unifan.FullStackTDE.dto.CoordinatorProfessorDTO;
 import com.unifan.FullStackTDE.dto.CourseDTO;
 import com.unifan.FullStackTDE.dto.CreateInviteDTO;
+import com.unifan.FullStackTDE.dto.ExamDeadlineDTO;
+import com.unifan.FullStackTDE.dto.ExamDeadlineRequestDTO;
 import com.unifan.FullStackTDE.dto.InviteResponseDTO;
 import com.unifan.FullStackTDE.dto.SubjectDTO;
 import com.unifan.FullStackTDE.model.User;
@@ -127,5 +131,52 @@ public class CoordinatorController {
             @AuthenticationPrincipal User coordinator) {
         facultyInviteService.revokeInvite(courseId, inviteId, coordinator);
         return ResponseEntity.ok(ApiMessageResponse.of("Convite revogado com sucesso", inviteId));
+    }
+
+    @GetMapping("/courses/{courseId}/exams")
+    public ResponseEntity<List<CoordinatorExamReviewDTO>> listCourseSubmittedExams(
+            @PathVariable Integer courseId,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(coordinatorService.listCourseSubmittedExams(courseId, coordinator));
+    }
+
+    @PatchMapping("/exams/{examId}/review")
+    public ResponseEntity<CoordinatorExamReviewDTO> reviewSubmittedExam(
+            @PathVariable Integer examId,
+            @RequestBody @Valid CoordinatorExamDecisionDTO decision,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(coordinatorService.reviewSubmittedExam(examId, decision, coordinator));
+    }
+
+    @GetMapping("/courses/{courseId}/deadlines")
+    public ResponseEntity<List<ExamDeadlineDTO>> listCourseDeadlines(
+            @PathVariable Integer courseId,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(coordinatorService.listCourseDeadlines(courseId, coordinator));
+    }
+
+    @PostMapping("/courses/{courseId}/deadlines")
+    public ResponseEntity<ExamDeadlineDTO> createCourseDeadline(
+            @PathVariable Integer courseId,
+            @RequestBody @Valid ExamDeadlineRequestDTO payload,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(coordinatorService.createCourseDeadline(courseId, payload, coordinator));
+    }
+
+    @PutMapping("/deadlines/{deadlineId}")
+    public ResponseEntity<ExamDeadlineDTO> updateDeadline(
+            @PathVariable Integer deadlineId,
+            @RequestBody @Valid ExamDeadlineRequestDTO payload,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(coordinatorService.updateDeadline(deadlineId, payload, coordinator));
+    }
+
+    @DeleteMapping("/deadlines/{deadlineId}")
+    public ResponseEntity<ApiMessageResponse> deleteDeadline(
+            @PathVariable Integer deadlineId,
+            @AuthenticationPrincipal User coordinator) {
+        coordinatorService.deleteDeadline(deadlineId, coordinator);
+        return ResponseEntity.ok(ApiMessageResponse.of("Prazo de entrega removido com sucesso", deadlineId));
     }
 }

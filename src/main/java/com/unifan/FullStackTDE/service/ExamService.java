@@ -3,6 +3,7 @@ package com.unifan.FullStackTDE.service;
 import com.unifan.FullStackTDE.dto.ExamAssemblyDTO;
 import com.unifan.FullStackTDE.dto.ExamCatalogItemDTO;
 import com.unifan.FullStackTDE.dto.ExamDTO;
+import com.unifan.FullStackTDE.dto.ExamDeadlineDTO;
 import com.unifan.FullStackTDE.dto.ExamSummaryDTO;
 import com.unifan.FullStackTDE.dto.ExamVaultQuestionDTO;
 import com.unifan.FullStackTDE.exception.BusinessException;
@@ -37,6 +38,8 @@ public class ExamService {
     @Autowired
     private ExamRepository examRepository;
     @Autowired
+    private ExamDeadlineRepository examDeadlineRepository;
+    @Autowired
     private CourseRepository courseRepository;
     @Autowired
     private SubjectRepository subjectRepository;
@@ -45,9 +48,15 @@ public class ExamService {
     @Autowired
     private QuestionRepository questionRepository;
     @Autowired
+    private QuestionAlternativeRepository alternativeRepository;
+    @Autowired
+    private QuestionAttachmentRepository attachmentRepository;
+    @Autowired
     private ExamQuestionRepository examQuestionRepository;
     @Autowired
     private GoalService goalService;
+    @Autowired
+    private NotificationService notificationService;
 
     // -------------------------------------------------------------------------
     // Montagem de Provas (Exam Assembly Workspace)
@@ -76,6 +85,29 @@ public class ExamService {
     }
 
     @Transactional(readOnly = true)
+    public List<ExamDeadlineDTO> getActiveDeadlines(Integer courseId) {
+        List<ExamDeadline> list = courseId != null
+                ? examDeadlineRepository.findAllByCourseIdAndActiveTrueOrderByDueAtAsc(courseId)
+                : examDeadlineRepository.findAllByActiveTrueOrderByDueAtAsc();
+
+        return list.stream()
+                .map(dl -> ExamDeadlineDTO.builder()
+                        .id(dl.getId())
+                        .courseId(dl.getCourse().getId())
+                        .courseName(dl.getCourse().getName())
+                        .title(dl.getTitle())
+                        .description(dl.getDescription())
+                        .shiftScope(dl.getShiftScope())
+                        .examType(dl.getExamType())
+                        .dueAt(dl.getDueAt())
+                        .active(dl.getActive())
+                        .createdByName(dl.getCreatedBy() != null ? dl.getCreatedBy().getName() : "Coordenação")
+                        .createdAt(dl.getCreatedAt())
+                        .build())
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<ExamSummaryDTO> listMyExams(User loggedInUser) {
         return examRepository.findAllByAuthorIdOrderByUpdatedAtDesc(loggedInUser.getId()).stream()
                 .map(exam -> {
@@ -92,6 +124,13 @@ public class ExamService {
                             .status(exam.getStatus() != null ? exam.getStatus().name() : ExamStatus.DRAFT.name())
                             .maxScore(maxScore)
                             .questionCount(count)
+                            .deadlineId(exam.getDeadline() != null ? exam.getDeadline().getId() : null)
+                            .deadlineTitle(exam.getDeadline() != null ? exam.getDeadline().getTitle() : null)
+                            .deadlineDueAt(exam.getDeadline() != null ? exam.getDeadline().getDueAt() : null)
+                            .reviewFeedback(exam.getReviewFeedback())
+                            .reviewedByName(exam.getReviewedBy() != null ? exam.getReviewedBy().getName() : null)
+                            .reviewedAt(exam.getReviewedAt())
+                            .revisionCount(exam.getRevisionCount() != null ? exam.getRevisionCount() : 0)
                             .updatedAt(exam.getUpdatedAt())
                             .build();
                 })
@@ -127,6 +166,7 @@ public class ExamService {
 
         Exam exam;
         boolean wasAlreadySubmitted = false;
+        boolean isResubmission = false;
         if (id != null) {
             exam = examRepository.findById(id)
                     .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada"));
@@ -137,6 +177,7 @@ public class ExamService {
                 throw new BusinessException("Esta avaliação já foi enviada para bloqueio e não pode ser alterada.");
             }
             wasAlreadySubmitted = exam.getStatus() == ExamStatus.SUBMITTED;
+            isResubmission = exam.getStatus() == ExamStatus.REJECTED && targetStatus == ExamStatus.SUBMITTED;
             examQuestionRepository.deleteByExamId(exam.getId());
             examQuestionRepository.flush();
         } else {
@@ -148,6 +189,15 @@ public class ExamService {
                 .orElseThrow(() -> new ResourceNotFoundException("Curso não encontrado"));
         Subject subject = subjectRepository.findById(payload.getSubjectId())
                 .orElseThrow(() -> new ResourceNotFoundException("Disciplina não encontrada"));
+
+        ExamDeadline deadline = null;
+        if (payload.getDeadlineId() != null) {
+            deadline = examDeadlineRepository.findById(payload.getDeadlineId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Prazo de entrega não encontrado."));
+            if (!deadline.getCourse().getId().equals(course.getId())) {
+                throw new BusinessException("O prazo selecionado pertence a outro curso.");
+            }
+        }
 
         List<ExamAssemblyDTO.AssemblyQuestionItem> items = payload.getItems() != null
                 ? payload.getItems()
@@ -194,6 +244,7 @@ public class ExamService {
 
         exam.setCourse(course);
         exam.setSubject(subject);
+        exam.setDeadline(deadline);
         exam.setCohort(payload.getCohort() != null ? payload.getCohort().trim() : "");
         exam.setShift(payload.getShift() != null ? payload.getShift().trim() : "");
         exam.setExamDate(parseTargetDate(payload.getTargetDate()));
@@ -204,6 +255,10 @@ public class ExamService {
         exam.setMcqCount(mcqCount);
         exam.setOpenQuestionsCount(openCount);
         exam.setStatus(targetStatus);
+        if (isResubmission) {
+            int currentRev = exam.getRevisionCount() != null ? exam.getRevisionCount() : 0;
+            exam.setRevisionCount(currentRev + 1);
+        }
 
         Exam savedExam = examRepository.save(exam);
 
@@ -226,6 +281,35 @@ public class ExamService {
 
         if (targetStatus == ExamStatus.SUBMITTED && !wasAlreadySubmitted) {
             goalService.recordContribution(loggedInUser, GoalActionType.CREATE_EXAM, savedExam.getSubject(), savedExam.getId());
+
+            String actionUrl = "/coordinator/exams-review?courseId=" + course.getId() + "&examId=" + savedExam.getId();
+            String examTypeLabel = savedExam.getExamType() != null ? savedExam.getExamType().name() : "AV1";
+            String cohortLabel = savedExam.getCohort() != null && !savedExam.getCohort().isBlank()
+                    ? savedExam.getCohort()
+                    : "Turma Padrão";
+
+            if (isResubmission) {
+                int rev = savedExam.getRevisionCount() != null ? savedExam.getRevisionCount() : 1;
+                notificationService.notifyCourseCoordinators(
+                        course,
+                        loggedInUser,
+                        NotificationType.EXAM_RESUBMITTED,
+                        "Prova #" + savedExam.getId() + " reenviada após ajustes (Rodada " + rev + ") — " + subject.getName(),
+                        loggedInUser.getName() + " aplicou os ajustes solicitados na prova " + examTypeLabel + " (" + cohortLabel + ") e reenviou para revisão.",
+                        actionUrl,
+                        savedExam.getId()
+                );
+            } else {
+                notificationService.notifyCourseCoordinators(
+                        course,
+                        loggedInUser,
+                        NotificationType.EXAM_SUBMITTED,
+                        "Nova prova #" + savedExam.getId() + " enviada para revisão — " + subject.getName(),
+                        loggedInUser.getName() + " enviou a prova " + examTypeLabel + " (" + cohortLabel + ") com " + items.size() + " questão(ões) para revisão da coordenação.",
+                        actionUrl,
+                        savedExam.getId()
+                );
+            }
         }
 
         return toAssemblyDTO(savedExam);
@@ -274,6 +358,14 @@ public class ExamService {
                 .examType(exam.getExamType())
                 .status(exam.getStatus() != null ? exam.getStatus() : ExamStatus.DRAFT)
                 .maxScore(maxScore)
+                .deadlineId(exam.getDeadline() != null ? exam.getDeadline().getId() : null)
+                .deadlineTitle(exam.getDeadline() != null ? exam.getDeadline().getTitle() : null)
+                .deadlineDueAt(exam.getDeadline() != null ? exam.getDeadline().getDueAt() : null)
+                .reviewFeedback(exam.getReviewFeedback())
+                .reviewedByName(exam.getReviewedBy() != null ? exam.getReviewedBy().getName() : null)
+                .reviewedAt(exam.getReviewedAt())
+                .approvedAt(exam.getApprovedAt())
+                .revisionCount(exam.getRevisionCount() != null ? exam.getRevisionCount() : 0)
                 .items(items)
                 .updatedAt(exam.getUpdatedAt())
                 .build();
@@ -291,11 +383,33 @@ public class ExamService {
 
         long usedCount = examQuestionRepository.countByQuestionId(q.getId());
 
+        List<ExamVaultQuestionDTO.AlternativeItem> alternatives = alternativeRepository
+                .findAllByQuestionIdOrderByDisplayOrderAscIdAsc(q.getId())
+                .stream()
+                .map(alt -> ExamVaultQuestionDTO.AlternativeItem.builder()
+                        .label(alt.getLabel() != null ? alt.getLabel() : "")
+                        .expression(alt.getContent() != null ? alt.getContent() : "")
+                        .isCorrect(Boolean.TRUE.equals(alt.getCorrect()))
+                        .build())
+                .toList();
+
+        List<ExamVaultQuestionDTO.AttachmentItem> attachments = attachmentRepository
+                .findAllByQuestionIdOrderByDisplayOrderAscIdAsc(q.getId())
+                .stream()
+                .map(att -> ExamVaultQuestionDTO.AttachmentItem.builder()
+                        .clientId(att.getClientId())
+                        .fileName(att.getFileName())
+                        .caption(att.getCaption() != null ? att.getCaption() : "")
+                        .url(att.getUrl())
+                        .build())
+                .toList();
+
         return ExamVaultQuestionDTO.builder()
                 .id(q.getId())
                 .uid("#Q-" + String.format("%04d", q.getId()))
                 .title(title)
                 .summary(summary)
+                .stem(q.getEnunciation() != null ? q.getEnunciation() : "")
                 .subjectId(q.getSubject() != null ? q.getSubject().getId() : null)
                 .subjectName(q.getSubject() != null ? q.getSubject().getName() : null)
                 .format(toFrontendFormat(q.getQuestionType()))
@@ -303,6 +417,9 @@ public class ExamService {
                 .bloomLevel(q.getBloomLevel() != null ? q.getBloomLevel().name().toLowerCase() : "remember")
                 .status(q.getQuestionStatus() != null ? q.getQuestionStatus().name().toLowerCase() : "await_revision")
                 .subtopics(subtopics)
+                .alternatives(alternatives)
+                .attachments(attachments)
+                .numericalUnit(q.getNumericalUnit())
                 .usedInExamsCount(usedCount)
                 .authorName(q.getAuthor() != null ? q.getAuthor().getName() : "Docente")
                 .updatedAt(q.getUpdatedAt())

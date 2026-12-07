@@ -21,5 +21,12 @@ public class ExamSummaryDTO {
     private String status;
     private BigDecimal maxScore;
     private int questionCount;
+    private Integer deadlineId;
+    private String deadlineTitle;
+    private ZonedDateTime deadlineDueAt;
+    private String reviewFeedback;
+    private String reviewedByName;
+    private ZonedDateTime reviewedAt;
+    private Integer revisionCount;
     private ZonedDateTime updatedAt;
 }

@@ -28,6 +28,14 @@ public class ExamAssemblyDTO {
     private ExamType examType;
     private ExamStatus status;
     private BigDecimal maxScore;
+    private Integer deadlineId;
+    private String deadlineTitle;
+    private ZonedDateTime deadlineDueAt;
+    private String reviewFeedback;
+    private String reviewedByName;
+    private ZonedDateTime reviewedAt;
+    private ZonedDateTime approvedAt;
+    private Integer revisionCount;
     private List<AssemblyQuestionItem> items;
     private ZonedDateTime updatedAt;
 

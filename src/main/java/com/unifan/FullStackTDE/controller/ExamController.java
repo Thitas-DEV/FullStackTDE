@@ -4,6 +4,7 @@ import com.unifan.FullStackTDE.dto.ApiMessageResponse;
 import com.unifan.FullStackTDE.dto.ExamAssemblyDTO;
 import com.unifan.FullStackTDE.dto.ExamCatalogItemDTO;
 import com.unifan.FullStackTDE.dto.ExamDTO;
+import com.unifan.FullStackTDE.dto.ExamDeadlineDTO;
 import com.unifan.FullStackTDE.dto.ExamSummaryDTO;
 import com.unifan.FullStackTDE.dto.ExamVaultQuestionDTO;
 import com.unifan.FullStackTDE.model.User;
@@ -35,6 +36,12 @@ public class ExamController {
     @GetMapping("/catalog")
     public ResponseEntity<List<ExamCatalogItemDTO>> getCatalog() {
         return ResponseEntity.ok(examService.getCatalog());
+    }
+
+    @GetMapping("/deadlines")
+    public ResponseEntity<List<ExamDeadlineDTO>> getActiveDeadlines(
+            @RequestParam(required = false) Integer courseId) {
+        return ResponseEntity.ok(examService.getActiveDeadlines(courseId));
     }
 
     @GetMapping("/vault")
