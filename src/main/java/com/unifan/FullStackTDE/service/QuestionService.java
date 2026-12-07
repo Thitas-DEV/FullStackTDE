@@ -5,6 +5,7 @@ import com.unifan.FullStackTDE.dto.QuestionDTO;
 import com.unifan.FullStackTDE.dto.QuestionDraftSummaryDTO;
 import com.unifan.FullStackTDE.dto.QuestionReviewDTO;
 import com.unifan.FullStackTDE.dto.QuestionStudioDTO;
+import com.unifan.FullStackTDE.exception.BusinessException;
 import com.unifan.FullStackTDE.exception.ConflictException;
 import com.unifan.FullStackTDE.exception.ForbiddenException;
 import com.unifan.FullStackTDE.exception.ResourceNotFoundException;
@@ -422,6 +423,9 @@ public class QuestionService {
 
     @Transactional
     public QuestionDTO create(QuestionDTO dto, User loggedInUser) {
+        if (dto.getQuestionStatus() == QuestionStatus.APPROVED) {
+            throw new ForbiddenException("O autor não pode aprovar a própria questão. É necessário que outro professor ou coordenador realize a avaliação.");
+        }
         Question question = new Question();
         question.setAuthor(loggedInUser);
         Question saved = saveOrUpdateEntity(question, dto);
@@ -438,6 +442,9 @@ public class QuestionService {
         if (!isAuthor) {
             throw new ForbiddenException("Apenas o autor pode editar esta questão");
         }
+        if (dto.getQuestionStatus() == QuestionStatus.APPROVED && question.getQuestionStatus() != QuestionStatus.APPROVED) {
+            throw new ForbiddenException("O autor não pode aprovar a própria questão. É necessário que outro professor ou coordenador realize a avaliação.");
+        }
 
         if (question.getQuestionType() == QuestionType.MULTI_CHOICE
                 || question.getQuestionType() == QuestionType.MULTIPLE_ANSWER) {
@@ -453,6 +460,14 @@ public class QuestionService {
     public QuestionDTO review(Integer id, QuestionReviewDTO dto, User loggedInUser) {
         Question question = questionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Questão não encontrada"));
+
+        if (question.getAuthor() != null && question.getAuthor().getId().equals(loggedInUser.getId())) {
+            throw new ForbiddenException("Um professor não pode aprovar ou avaliar a própria questão. É necessário que outro professor ou coordenador realize a avaliação.");
+        }
+
+        if (question.getQuestionStatus() == QuestionStatus.DRAFT) {
+            throw new BusinessException("Rascunhos não podem ser avaliados antes de serem enviados para revisão.");
+        }
 
         question.setQuestionStatus(dto.getStatus());
         Question saved = questionRepository.save(question);

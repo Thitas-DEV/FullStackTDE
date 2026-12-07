@@ -137,6 +137,7 @@ public class QuestionController {
     }
 
     @PatchMapping("/{id}/review")
+    @PreAuthorize("hasAnyRole('PROFESSOR', 'COORDENADOR')")
     public ResponseEntity<QuestionDTO> review(
             @PathVariable Integer id,
             @RequestBody @Valid QuestionReviewDTO data,

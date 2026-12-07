@@ -133,7 +133,7 @@ public class DevDataSeeder implements CommandLineRunner {
                 .role(UserRole.ADMIN)
                 .build());
 
-        userRepository.save(User.builder()
+        User coordenador = userRepository.save(User.builder()
                 .name("Coordenador Acadêmico")
                 .email("coordenador@unifan.com")
                 .password(encodedPass)
@@ -152,6 +152,7 @@ public class DevDataSeeder implements CommandLineRunner {
                 .build());
 
         // 4. Questões em cada disciplina — TODAS em AWAIT_REVISION (para aprovação)
+        // Alternando autores (professor / coordenador) para permitir testar revisão por pares
         seedMcq(professor, bancoDados, "Normalização e Formas Normais",
                 "Eliminação de Dependência Transitiva na 3ª Forma Normal",
                 "Em um projeto de banco de dados relacional, uma tabela já está na **2ª Forma Normal (2FN)**. Qual condição adicional deve ser satisfeita para que ela atinja a **3ª Forma Normal (3FN)**?",
@@ -163,7 +164,7 @@ public class DevDataSeeder implements CommandLineRunner {
                         alt("D", "Todas as colunas devem possuir índice B+ Tree.", "Indexação é decisão física, não forma normal.", false),
                         alt("E", "A tabela não pode conter chaves estrangeiras.", "Chaves estrangeiras são esperadas na 3FN.", false)
                 ));
-        seedDiscursive(professor, bancoDados, "Transações e Isolamento",
+        seedDiscursive(coordenador, bancoDados, "Transações e Isolamento",
                 "Propriedades ACID e Controle de Concorrência MVCC",
                 "Explique como o **MVCC (Multi-Version Concurrency Control)** no PostgreSQL evita bloqueios entre leitores e escritores e indique qual propriedade ACID ele protege diretamente.",
                 QuestionDifficulty.HARD, BloomLevel.ANALYZE,
