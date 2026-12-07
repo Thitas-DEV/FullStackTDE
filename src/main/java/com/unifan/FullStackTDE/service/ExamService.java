@@ -1,12 +1,15 @@
 package com.unifan.FullStackTDE.service;
 
+import com.unifan.FullStackTDE.dto.ExamAssemblyDTO;
+import com.unifan.FullStackTDE.dto.ExamCatalogItemDTO;
 import com.unifan.FullStackTDE.dto.ExamDTO;
+import com.unifan.FullStackTDE.dto.ExamSummaryDTO;
+import com.unifan.FullStackTDE.dto.ExamVaultQuestionDTO;
 import com.unifan.FullStackTDE.exception.BusinessException;
 import com.unifan.FullStackTDE.exception.ForbiddenException;
 import com.unifan.FullStackTDE.exception.ResourceNotFoundException;
 import com.unifan.FullStackTDE.model.*;
-import com.unifan.FullStackTDE.model.enums.GoalActionType;
-import com.unifan.FullStackTDE.model.enums.QuestionType;
+import com.unifan.FullStackTDE.model.enums.*;
 import com.unifan.FullStackTDE.repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -15,13 +18,21 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 public class ExamService {
+
+    private static final List<QuestionStatus> VAULT_STATUSES = List.of(
+            QuestionStatus.APPROVED,
+            QuestionStatus.REJECT,
+            QuestionStatus.AWAIT_REVISION
+    );
 
     @Autowired
     private ExamRepository examRepository;
@@ -30,11 +41,296 @@ public class ExamService {
     @Autowired
     private SubjectRepository subjectRepository;
     @Autowired
+    private CourseSubjectRepository courseSubjectRepository;
+    @Autowired
     private QuestionRepository questionRepository;
     @Autowired
     private ExamQuestionRepository examQuestionRepository;
     @Autowired
     private GoalService goalService;
+
+    // -------------------------------------------------------------------------
+    // Montagem de Provas (Exam Assembly Workspace)
+    // -------------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<ExamCatalogItemDTO> getCatalog() {
+        return courseSubjectRepository.findAllByOrderByCourseNameAscSubjectNameAsc().stream()
+                .map(cs -> ExamCatalogItemDTO.builder()
+                        .courseId(cs.getCourse().getId())
+                        .courseName(cs.getCourse().getName())
+                        .subjectId(cs.getSubject().getId())
+                        .subjectName(cs.getSubject().getName())
+                        .subjectShift(cs.getSubject().getShift() != null ? cs.getSubject().getShift().name() : null)
+                        .build())
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExamVaultQuestionDTO> getVaultQuestions(Integer subjectId) {
+        List<Question> questions = subjectId != null
+                ? questionRepository.findAllBySubjectIdAndQuestionStatusInOrderByUpdatedAtDesc(subjectId, VAULT_STATUSES)
+                : questionRepository.findAllByQuestionStatusInOrderByUpdatedAtDesc(VAULT_STATUSES);
+
+        return questions.stream().map(this::toVaultQuestionDTO).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExamSummaryDTO> listMyExams(User loggedInUser) {
+        return examRepository.findAllByAuthorIdOrderByUpdatedAtDesc(loggedInUser.getId()).stream()
+                .map(exam -> {
+                    int count = examQuestionRepository.findAllByExamId(exam.getId()).size();
+                    BigDecimal maxScore = exam.getMaxScore() != null
+                            ? exam.getMaxScore()
+                            : BigDecimal.valueOf(exam.getValue() != null ? exam.getValue() : 100);
+                    return ExamSummaryDTO.builder()
+                            .id(exam.getId())
+                            .cohort(exam.getCohort())
+                            .courseName(exam.getCourse() != null ? exam.getCourse().getName() : null)
+                            .subjectName(exam.getSubject() != null ? exam.getSubject().getName() : null)
+                            .examType(exam.getExamType() != null ? exam.getExamType().name() : "AV1")
+                            .status(exam.getStatus() != null ? exam.getStatus().name() : ExamStatus.DRAFT.name())
+                            .maxScore(maxScore)
+                            .questionCount(count)
+                            .updatedAt(exam.getUpdatedAt())
+                            .build();
+                })
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ExamAssemblyDTO getAssemblyById(Integer id, User loggedInUser) {
+        Exam exam = examRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada"));
+        if (exam.getAuthor() == null || !exam.getAuthor().getId().equals(loggedInUser.getId())) {
+            throw new ForbiddenException("Você só pode visualizar suas próprias avaliações");
+        }
+        return toAssemblyDTO(exam);
+    }
+
+    @Transactional
+    public ExamAssemblyDTO saveOrSubmitAssembly(Integer id, ExamAssemblyDTO payload, User loggedInUser) {
+        if (payload == null || payload.getCourseId() == null || payload.getSubjectId() == null) {
+            throw new BusinessException("Selecione o curso e a disciplina da avaliação.");
+        }
+
+        BigDecimal maxScore = payload.getMaxScore() != null
+                ? payload.getMaxScore().setScale(2, RoundingMode.HALF_UP)
+                : new BigDecimal("100.00");
+        if (maxScore.compareTo(BigDecimal.ZERO) <= 0 || maxScore.compareTo(new BigDecimal("999.99")) > 0) {
+            throw new BusinessException("A nota máxima da prova deve ser maior que zero e menor que 1000.");
+        }
+
+        ExamStatus targetStatus = payload.getStatus() == ExamStatus.SUBMITTED
+                ? ExamStatus.SUBMITTED
+                : ExamStatus.DRAFT;
+
+        Exam exam;
+        boolean wasAlreadySubmitted = false;
+        if (id != null) {
+            exam = examRepository.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada"));
+            if (exam.getAuthor() == null || !exam.getAuthor().getId().equals(loggedInUser.getId())) {
+                throw new ForbiddenException("Apenas o autor pode editar esta avaliação");
+            }
+            if (exam.getStatus() == ExamStatus.SUBMITTED || exam.getStatus() == ExamStatus.APPROVED) {
+                throw new BusinessException("Esta avaliação já foi enviada para bloqueio e não pode ser alterada.");
+            }
+            wasAlreadySubmitted = exam.getStatus() == ExamStatus.SUBMITTED;
+            examQuestionRepository.deleteByExamId(exam.getId());
+            examQuestionRepository.flush();
+        } else {
+            exam = new Exam();
+            exam.setAuthor(loggedInUser);
+        }
+
+        Course course = courseRepository.findById(payload.getCourseId())
+                .orElseThrow(() -> new ResourceNotFoundException("Curso não encontrado"));
+        Subject subject = subjectRepository.findById(payload.getSubjectId())
+                .orElseThrow(() -> new ResourceNotFoundException("Disciplina não encontrada"));
+
+        List<ExamAssemblyDTO.AssemblyQuestionItem> items = payload.getItems() != null
+                ? payload.getItems()
+                : List.of();
+
+        Set<Integer> seenQuestionIds = new HashSet<>();
+        BigDecimal totalScore = BigDecimal.ZERO;
+        List<Question> resolvedQuestions = new ArrayList<>();
+
+        for (ExamAssemblyDTO.AssemblyQuestionItem item : items) {
+            if (item.getQuestionId() == null) {
+                throw new BusinessException("Item da prova sem identificador de questão.");
+            }
+            if (!seenQuestionIds.add(item.getQuestionId())) {
+                throw new BusinessException("A prova contém questões duplicadas.");
+            }
+            Question q = questionRepository.findById(item.getQuestionId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Questão #" + item.getQuestionId() + " não encontrada."));
+            BigDecimal pts = item.getScore() != null
+                    ? item.getScore().setScale(2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            if (pts.compareTo(BigDecimal.ZERO) < 0) {
+                throw new BusinessException("A pontuação de uma questão não pode ser negativa.");
+            }
+            totalScore = totalScore.add(pts);
+            resolvedQuestions.add(q);
+        }
+
+        if (targetStatus == ExamStatus.SUBMITTED) {
+            if (items.isEmpty()) {
+                throw new BusinessException("Adicione pelo menos uma questão antes de enviar à coordenação.");
+            }
+            if (totalScore.subtract(maxScore).abs().compareTo(new BigDecimal("0.01")) > 0) {
+                throw new BusinessException(
+                        "A soma das pontuações (" + totalScore + ") deve ser igual à nota máxima da prova (" + maxScore + ").");
+            }
+        }
+
+        int mcqCount = (int) resolvedQuestions.stream()
+                .filter(q -> q.getQuestionType() == QuestionType.MULTI_CHOICE
+                        || q.getQuestionType() == QuestionType.MULTIPLE_ANSWER)
+                .count();
+        int openCount = resolvedQuestions.size() - mcqCount;
+
+        exam.setCourse(course);
+        exam.setSubject(subject);
+        exam.setCohort(payload.getCohort() != null ? payload.getCohort().trim() : "");
+        exam.setShift(payload.getShift() != null ? payload.getShift().trim() : "");
+        exam.setExamDate(parseTargetDate(payload.getTargetDate()));
+        exam.setSemester(payload.getSemester() != null ? payload.getSemester() : 1);
+        exam.setExamType(payload.getExamType() != null ? payload.getExamType() : ExamType.AV1);
+        exam.setMaxScore(maxScore);
+        exam.setValue(maxScore.setScale(0, RoundingMode.HALF_UP).intValue());
+        exam.setMcqCount(mcqCount);
+        exam.setOpenQuestionsCount(openCount);
+        exam.setStatus(targetStatus);
+
+        Exam savedExam = examRepository.save(exam);
+
+        int order = 1;
+        for (int i = 0; i < items.size(); i++) {
+            ExamAssemblyDTO.AssemblyQuestionItem item = items.get(i);
+            Question question = resolvedQuestions.get(i);
+            BigDecimal score = item.getScore() != null
+                    ? item.getScore().setScale(2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+
+            ExamQuestion eq = new ExamQuestion();
+            eq.setId(new ExamQuestionId(savedExam.getId(), question.getId()));
+            eq.setExam(savedExam);
+            eq.setQuestion(question);
+            eq.setQuestionOrder(order++);
+            eq.setScore(score);
+            examQuestionRepository.save(eq);
+        }
+
+        if (targetStatus == ExamStatus.SUBMITTED && !wasAlreadySubmitted) {
+            goalService.recordContribution(loggedInUser, GoalActionType.CREATE_EXAM, savedExam.getSubject(), savedExam.getId());
+        }
+
+        return toAssemblyDTO(savedExam);
+    }
+
+    private ZonedDateTime parseTargetDate(String dateStr) {
+        if (dateStr == null || dateStr.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(dateStr.trim()).atStartOfDay(ZoneOffset.UTC);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private ExamAssemblyDTO toAssemblyDTO(Exam exam) {
+        List<ExamQuestion> eqs = examQuestionRepository.findAllByExamIdOrderByQuestionOrderAsc(exam.getId());
+        List<ExamAssemblyDTO.AssemblyQuestionItem> items = eqs.stream()
+                .map(eq -> ExamAssemblyDTO.AssemblyQuestionItem.builder()
+                        .questionId(eq.getQuestion().getId())
+                        .questionOrder(eq.getQuestionOrder())
+                        .score(eq.getScore())
+                        .question(toVaultQuestionDTO(eq.getQuestion()))
+                        .build())
+                .toList();
+
+        BigDecimal maxScore = exam.getMaxScore() != null
+                ? exam.getMaxScore()
+                : BigDecimal.valueOf(exam.getValue() != null ? exam.getValue() : 100);
+
+        String targetDate = exam.getExamDate() != null
+                ? exam.getExamDate().toLocalDate().toString()
+                : "";
+
+        return ExamAssemblyDTO.builder()
+                .id(exam.getId())
+                .courseId(exam.getCourse() != null ? exam.getCourse().getId() : null)
+                .courseName(exam.getCourse() != null ? exam.getCourse().getName() : null)
+                .subjectId(exam.getSubject() != null ? exam.getSubject().getId() : null)
+                .subjectName(exam.getSubject() != null ? exam.getSubject().getName() : null)
+                .cohort(exam.getCohort() != null ? exam.getCohort() : "")
+                .shift(exam.getShift() != null ? exam.getShift() : "")
+                .targetDate(targetDate)
+                .semester(exam.getSemester())
+                .examType(exam.getExamType())
+                .status(exam.getStatus() != null ? exam.getStatus() : ExamStatus.DRAFT)
+                .maxScore(maxScore)
+                .items(items)
+                .updatedAt(exam.getUpdatedAt())
+                .build();
+    }
+
+    private ExamVaultQuestionDTO toVaultQuestionDTO(Question q) {
+        String title = q.getTitle() != null && !q.getTitle().isBlank()
+                ? q.getTitle()
+                : summarize(q.getEnunciation(), 90);
+        String summary = summarize(q.getEnunciation(), 180);
+
+        List<String> subtopics = q.getSubtopics() != null
+                ? q.getSubtopics().stream().map(Subtopic::getName).sorted().toList()
+                : List.of();
+
+        long usedCount = examQuestionRepository.countByQuestionId(q.getId());
+
+        return ExamVaultQuestionDTO.builder()
+                .id(q.getId())
+                .uid("#Q-" + String.format("%04d", q.getId()))
+                .title(title)
+                .summary(summary)
+                .subjectId(q.getSubject() != null ? q.getSubject().getId() : null)
+                .subjectName(q.getSubject() != null ? q.getSubject().getName() : null)
+                .format(toFrontendFormat(q.getQuestionType()))
+                .difficulty(q.getQuestionDifficulty() != null ? q.getQuestionDifficulty().name().toLowerCase() : "medium")
+                .bloomLevel(q.getBloomLevel() != null ? q.getBloomLevel().name().toLowerCase() : "remember")
+                .status(q.getQuestionStatus() != null ? q.getQuestionStatus().name().toLowerCase() : "await_revision")
+                .subtopics(subtopics)
+                .usedInExamsCount(usedCount)
+                .authorName(q.getAuthor() != null ? q.getAuthor().getName() : "Docente")
+                .updatedAt(q.getUpdatedAt())
+                .build();
+    }
+
+    private String summarize(String text, int maxLen) {
+        if (text == null || text.isBlank()) {
+            return "Sem enunciado resumido.";
+        }
+        String singleLine = text.replaceAll("\\s+", " ").trim();
+        return singleLine.length() > maxLen ? singleLine.substring(0, maxLen - 1) + "…" : singleLine;
+    }
+
+    private String toFrontendFormat(QuestionType type) {
+        if (type == null) return "single-choice";
+        return switch (type) {
+            case MULTI_CHOICE -> "single-choice";
+            case MULTIPLE_ANSWER -> "multi-select";
+            case PARAGRAPH -> "free-proof";
+            case NUMERICAL -> "numerical";
+            default -> "single-choice";
+        };
+    }
+
+    // -------------------------------------------------------------------------
+    // Rotas legadas
+    // -------------------------------------------------------------------------
 
     @Transactional(readOnly = true)
     public Page<ExamDTO> findAll(Pageable pageable, User loggedInUser) {

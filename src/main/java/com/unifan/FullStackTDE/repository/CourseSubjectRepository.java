@@ -11,6 +11,9 @@ import java.util.Optional;
 @Repository
 public interface CourseSubjectRepository extends JpaRepository<CourseSubject, Integer> {
 
+    @EntityGraph(attributePaths = {"course", "subject"})
+    List<CourseSubject> findAllByOrderByCourseNameAscSubjectNameAsc();
+
     @EntityGraph(attributePaths = "subject")
     List<CourseSubject> findAllByCourseIdOrderBySubjectNameAsc(Integer courseId);
 

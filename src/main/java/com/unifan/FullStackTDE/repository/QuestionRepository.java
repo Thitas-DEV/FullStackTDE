@@ -27,6 +27,11 @@ public interface QuestionRepository extends JpaRepository<Question, Integer> {
     List<Question> findAllByAuthorIdAndQuestionStatusOrderByUpdatedAtDesc(Integer authorId,
             QuestionStatus questionStatus);
 
+    List<Question> findAllByQuestionStatusInOrderByUpdatedAtDesc(List<QuestionStatus> statuses);
+
+    List<Question> findAllBySubjectIdAndQuestionStatusInOrderByUpdatedAtDesc(
+            Integer subjectId, List<QuestionStatus> statuses);
+
     @Query("""
             SELECT q FROM Question q
             WHERE (:subjectId IS NULL OR q.subject.id = :subjectId)

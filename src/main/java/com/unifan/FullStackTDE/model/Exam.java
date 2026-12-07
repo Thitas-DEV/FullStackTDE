@@ -1,10 +1,12 @@
 package com.unifan.FullStackTDE.model;
 
+import com.unifan.FullStackTDE.model.enums.ExamStatus;
 import com.unifan.FullStackTDE.model.enums.ExamType;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import java.math.BigDecimal;
 import java.time.ZonedDateTime;
 
 @Entity
@@ -54,6 +56,21 @@ public class Exam {
 
     @Column(nullable = false)
     private Integer value;
+
+    @Column(name = "max_score", precision = 5, scale = 2)
+    @Builder.Default
+    private BigDecimal maxScore = new BigDecimal("100.00");
+
+    @Column(length = 100)
+    private String cohort;
+
+    @Column(length = 80)
+    private String shift;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "exam_status")
+    @Builder.Default
+    private ExamStatus status = ExamStatus.DRAFT;
 
     @Column(name = "mcq_count", nullable = false)
     @Builder.Default

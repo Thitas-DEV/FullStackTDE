@@ -32,7 +32,7 @@ public class ExamQuestion {
     @Column(name = "question_order", nullable = false)
     private Integer questionOrder;
 
-    @Column(nullable = false, precision = 4, scale = 2)
+    @Column(nullable = false, precision = 5, scale = 2)
     @Builder.Default
     private BigDecimal score = BigDecimal.ONE;
 }
