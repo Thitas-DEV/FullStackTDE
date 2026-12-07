@@ -3,11 +3,13 @@ package com.unifan.FullStackTDE.config;
 import com.unifan.FullStackTDE.model.Role;
 import com.unifan.FullStackTDE.repository.RoleRepository;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 
 @Component
+@Order(1)
 public class RoleDataSeeder implements CommandLineRunner {
 
     private static final List<String> DEFAULT_ROLES = List.of(
