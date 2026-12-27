@@ -25,4 +25,8 @@ public class Course {
     @Enumerated(EnumType.STRING)
     @Column(name = "class_format", nullable = false)
     private ClassFormat classFormat;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "exam_template_id")
+    private ExamTemplate examTemplate;
 }

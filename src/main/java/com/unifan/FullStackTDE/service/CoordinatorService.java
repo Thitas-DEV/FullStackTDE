@@ -6,12 +6,14 @@ import com.unifan.FullStackTDE.dto.CoordinatorProfessorDTO;
 import com.unifan.FullStackTDE.dto.CourseDTO;
 import com.unifan.FullStackTDE.dto.ExamDeadlineDTO;
 import com.unifan.FullStackTDE.dto.ExamDeadlineRequestDTO;
+import com.unifan.FullStackTDE.dto.ExamTemplateDTO;
 import com.unifan.FullStackTDE.dto.SubjectDTO;
 import com.unifan.FullStackTDE.model.Course;
 import com.unifan.FullStackTDE.model.CourseSubject;
 import com.unifan.FullStackTDE.model.Exam;
 import com.unifan.FullStackTDE.model.ExamDeadline;
 import com.unifan.FullStackTDE.model.ExamQuestion;
+import com.unifan.FullStackTDE.model.ExamTemplate;
 import com.unifan.FullStackTDE.model.Question;
 import com.unifan.FullStackTDE.model.Subject;
 import com.unifan.FullStackTDE.model.Subtopic;
@@ -25,6 +27,7 @@ import com.unifan.FullStackTDE.repository.CourseSubjectRepository;
 import com.unifan.FullStackTDE.repository.ExamDeadlineRepository;
 import com.unifan.FullStackTDE.repository.ExamQuestionRepository;
 import com.unifan.FullStackTDE.repository.ExamRepository;
+import com.unifan.FullStackTDE.repository.ExamTemplateRepository;
 import com.unifan.FullStackTDE.repository.QuestionAlternativeRepository;
 import com.unifan.FullStackTDE.repository.QuestionAttachmentRepository;
 import com.unifan.FullStackTDE.repository.SubjectRepository;
@@ -60,6 +63,8 @@ public class CoordinatorService {
     private final QuestionAlternativeRepository alternativeRepository;
     private final QuestionAttachmentRepository attachmentRepository;
     private final NotificationService notificationService;
+    private final ExamTemplateRepository examTemplateRepository;
+    private final ExamTemplateService examTemplateService;
 
     public CoordinatorService(
             CourseRepository courseRepository,
@@ -71,7 +76,9 @@ public class CoordinatorService {
             ExamQuestionRepository examQuestionRepository,
             QuestionAlternativeRepository alternativeRepository,
             QuestionAttachmentRepository attachmentRepository,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            ExamTemplateRepository examTemplateRepository,
+            ExamTemplateService examTemplateService) {
         this.courseRepository = courseRepository;
         this.subjectRepository = subjectRepository;
         this.courseSubjectRepository = courseSubjectRepository;
@@ -82,6 +89,8 @@ public class CoordinatorService {
         this.alternativeRepository = alternativeRepository;
         this.attachmentRepository = attachmentRepository;
         this.notificationService = notificationService;
+        this.examTemplateRepository = examTemplateRepository;
+        this.examTemplateService = examTemplateService;
     }
 
     @Transactional(readOnly = true)
@@ -268,12 +277,42 @@ public class CoordinatorService {
                 .collect(Collectors.toSet());
     }
 
+    @Transactional(readOnly = true)
+    public List<ExamTemplateDTO> listAvailableExamTemplates() {
+        return examTemplateService.listAll(true);
+    }
+
+    @Transactional
+    public CourseDTO updateCourseExamTemplate(Integer courseId, Integer examTemplateId, User coordinator) {
+        assertCoordinatorAccess(courseId, coordinator);
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Curso não encontrado."));
+
+        if (examTemplateId == null) {
+            course.setExamTemplate(null);
+        } else {
+            ExamTemplate template = examTemplateRepository.findById(examTemplateId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Modelo de prova não encontrado."));
+            if (!template.isActive()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Este modelo de prova não está ativo na universidade.");
+            }
+            course.setExamTemplate(template);
+        }
+
+        return toCourseDTO(courseRepository.save(course));
+    }
+
     private CourseDTO toCourseDTO(Course course) {
         CourseDTO dto = new CourseDTO();
         dto.setId(course.getId());
         dto.setName(course.getName());
         dto.setDescription(course.getDescription());
         dto.setClassFormat(course.getClassFormat());
+        if (course.getExamTemplate() != null) {
+            dto.setExamTemplateId(course.getExamTemplate().getId());
+            dto.setExamTemplateName(course.getExamTemplate().getName());
+            dto.setExamTemplateCode(course.getExamTemplate().getCode());
+        }
         return dto;
     }
 

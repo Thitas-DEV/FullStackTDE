@@ -13,4 +13,6 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
 
     @Query("SELECT c FROM User u JOIN u.courses c WHERE u.id = :userId ORDER BY c.name ASC")
     List<Course> findAllByUserId(@Param("userId") Integer userId);
+
+    List<Course> findAllByExamTemplateId(Integer examTemplateId);
 }

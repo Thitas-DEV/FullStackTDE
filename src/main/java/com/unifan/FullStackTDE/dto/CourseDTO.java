@@ -16,4 +16,10 @@ public class CourseDTO {
     
     @NotNull
     private ClassFormat classFormat;
+
+    private Integer examTemplateId;
+
+    private String examTemplateName;
+
+    private String examTemplateCode;
 }

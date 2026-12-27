@@ -73,6 +73,11 @@ public class CourseService {
         dto.setName(course.getName());
         dto.setDescription(course.getDescription());
         dto.setClassFormat(course.getClassFormat());
+        if (course.getExamTemplate() != null) {
+            dto.setExamTemplateId(course.getExamTemplate().getId());
+            dto.setExamTemplateName(course.getExamTemplate().getName());
+            dto.setExamTemplateCode(course.getExamTemplate().getCode());
+        }
         return dto;
     }
 }

@@ -5,9 +5,11 @@ import com.unifan.FullStackTDE.dto.CoordinatorExamDecisionDTO;
 import com.unifan.FullStackTDE.dto.CoordinatorExamReviewDTO;
 import com.unifan.FullStackTDE.dto.CoordinatorProfessorDTO;
 import com.unifan.FullStackTDE.dto.CourseDTO;
+import com.unifan.FullStackTDE.dto.CourseExamTemplateSelectionDTO;
 import com.unifan.FullStackTDE.dto.CreateInviteDTO;
 import com.unifan.FullStackTDE.dto.ExamDeadlineDTO;
 import com.unifan.FullStackTDE.dto.ExamDeadlineRequestDTO;
+import com.unifan.FullStackTDE.dto.ExamTemplateDTO;
 import com.unifan.FullStackTDE.dto.InviteResponseDTO;
 import com.unifan.FullStackTDE.dto.SubjectDTO;
 import com.unifan.FullStackTDE.model.User;
@@ -178,5 +180,22 @@ public class CoordinatorController {
             @AuthenticationPrincipal User coordinator) {
         coordinatorService.deleteDeadline(deadlineId, coordinator);
         return ResponseEntity.ok(ApiMessageResponse.of("Prazo de entrega removido com sucesso", deadlineId));
+    }
+
+    @GetMapping("/exam-templates")
+    public ResponseEntity<List<ExamTemplateDTO>> listAvailableExamTemplates() {
+        return ResponseEntity.ok(coordinatorService.listAvailableExamTemplates());
+    }
+
+    @PutMapping("/courses/{courseId}/exam-template")
+    public ResponseEntity<CourseDTO> updateCourseExamTemplate(
+            @PathVariable Integer courseId,
+            @RequestBody CourseExamTemplateSelectionDTO payload,
+            @AuthenticationPrincipal User coordinator) {
+        return ResponseEntity.ok(
+                coordinatorService.updateCourseExamTemplate(
+                        courseId,
+                        payload != null ? payload.getExamTemplateId() : null,
+                        coordinator));
     }
 }
