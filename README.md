@@ -1,121 +1,87 @@
 <div align="center">
-  <h1>🎓 FullStack TDE - Sistema de Gestão Acadêmica & Banco de Questões</h1>
-  <p>Uma API RESTful robusta e completa para gerenciamento de exames, questões, disciplinas e cursos.</p>
+  <h1>🎓 FullStack TDE — API Back-end (AcademiaBank)</h1>
+  <p>API RESTful em Spring Boot 4 e Java 21 para gestão de cursos, disciplinas, banco de questões, provas, convites, metas docentes e governança de usuários.</p>
 
-  <!-- Badges -->
   <p>
-    <img alt="Java" src="https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=java&logoColor=white" />
-    <img alt="Spring Boot" src="https://img.shields.io/badge/Spring_Boot-3.2.x-6DB33F?style=for-the-badge&logo=spring-boot&logoColor=white" />
-    <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white" />
-    <img alt="JWT" src="https://img.shields.io/badge/JWT-black?style=for-the-badge&logo=JSON%20web%20tokens" />
+    <img alt="Java 21" src="https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" />
+    <img alt="Spring Boot 4.1" src="https://img.shields.io/badge/Spring_Boot-4.1-6DB33F?style=for-the-badge&logo=spring-boot&logoColor=white" />
+    <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-316192?style=for-the-badge&logo=postgresql&logoColor=white" />
+    <img alt="JWT" src="https://img.shields.io/badge/JWT-HMAC256-black?style=for-the-badge&logo=jsonwebtokens" />
+    <img alt="S3 / RustFS" src="https://img.shields.io/badge/Storage-S3_%2F_RustFS-FF9900?style=for-the-badge&logo=amazons3&logoColor=white" />
     <img alt="Swagger" src="https://img.shields.io/badge/-Swagger-%23Clojure?style=for-the-badge&logo=swagger&logoColor=white" />
   </p>
 </div>
 
-<br />
+---
 
-## 🚀 Sobre o Projeto
+## Principais Funcionalidades
 
-O **FullStack TDE** é um sistema back-end construído com **Spring Boot 3** e **Java 21**. A aplicação serve como um banco de questões dinâmico e plataforma de avaliação acadêmica, permitindo a criação de cursos, disciplinas, questões (múltipla escolha, discursivas, etc.) e a formulação de exames e avaliações.
-
-O sistema conta com um robusto sistema de autenticação e autorização via **JWT (JSON Web Tokens)** e integração completa com **Spring Security**.
+- **Autenticação e Sessão (`AuthController`):** Login com emissão de JWT (claims `sub`, `role` e `roleId`), rotação de **Refresh Token** via cookie `HttpOnly` (`/auth/refresh`), revogação em `/auth/logout`, validação server-side da sessão em `GET /auth/me` e registro em `/auth/register`.
+- **Controle de Acesso (RBAC):** Perfis padrão populados automaticamente pelo `RoleDataSeeder` (`1: ADMIN`, `2: COORDENADOR`, `3: PROFESSOR`) protegidos com `@PreAuthorize`.
+- **Gestão Acadêmica:** CRUD de Cursos (`/courses`), Disciplinas (`/subjects`), Tópicos Principais (`/topics`) e Subtópicos (`/subtopics`).
+- **Banco de Questões e Templates:** Criação, listagem, revisão e templates reutilizáveis (`/questions`, `/question-templates`) com suporte a anexos de mídia no bucket S3 (`/media`).
+- **Provas e Coordenação:** Montagem e gestão de avaliações (`/exams`) e fluxos de coordenação (`/coordinator`).
+- **Usuários, Convites e Engajamento:** Gestão de perfis e vínculo de cursos (`/users`), convites docentes (`/invites`), metas/ofensivas (`/goals`) e notificações (`/notifications`).
+- **Documentação OpenAPI:** Swagger UI disponível em `http://localhost:8080/swagger-ui/index.html`.
 
 ---
 
-## ✨ Principais Funcionalidades
+## Tecnologias Utilizadas
 
-- 🔐 **Autenticação e Autorização:** Login e Registro seguro com senhas criptografadas e emissão de JWT.
-- 👥 **Controle de Acesso (RBAC):** Níveis de acesso diferentes (ex: `ADMIN`, `AUTOR`) garantindo a segurança de recursos.
-- 📚 **Gestão Acadêmica:** CRUD completo para `Cursos` e `Disciplinas`.
-- 📝 **Banco de Questões:** Criação de questões de diferentes tipos (Múltipla Escolha, Múltipla Resposta, Discursivas, etc).
-- 🎓 **Exames e Provas:** Montagem de provas personalizadas, combinando diferentes questões e associando-as a disciplinas e cursos.
-- 📖 **Documentação Interativa:** API totalmente documentada utilizando OpenAPI (Swagger UI).
-
----
-
-## 🛠️ Tecnologias Utilizadas
-
-Este projeto foi construído utilizando as seguintes tecnologias:
-
-* **[Java 21](https://jdk.java.net/21/)** - Linguagem base
-* **[Spring Boot](https://spring.io/projects/spring-boot)** - Framework principal
-* **[Spring Security](https://spring.io/projects/spring-security)** - Controle de acesso e segurança
-* **[Spring Data JPA](https://spring.io/projects/spring-data-jpa)** - Mapeamento Objeto-Relacional (Hibernate)
-* **[PostgreSQL](https://www.postgresql.org/)** - Banco de dados relacional
-* **[Auth0 Java JWT](https://github.com/auth0/java-jwt)** - Geração e validação de Tokens JWT
-* **[Lombok](https://projectlombok.org/)** - Redução de código boilerplate (Getters, Setters, Builders, etc.)
-* **[Springdoc OpenAPI (Swagger)](https://springdoc.org/)** - Documentação automática de endpoints
+- **Java 21** e **Spring Boot 4.1.1**
+- **Spring Security** + **Auth0 Java JWT (`4.4.0`)**
+- **Spring Data JPA / Hibernate** + **PostgreSQL 16**
+- **AWS SDK S3 (`2.29.52`)** integrado ao **RustFS** local
+- **Springdoc OpenAPI (Swagger)** e **Lombok**
 
 ---
 
-## ⚙️ Como Executar o Projeto Localmente
+## Estrutura do Projeto
 
-### Pré-requisitos
-Antes de começar, certifique-se de ter instalado em sua máquina:
-- [Java 21 JDK](https://www.oracle.com/java/technologies/downloads/#java21)
-- [Maven](https://maven.apache.org/) (Opcional, pois o projeto possui o Wrapper `mvnw`)
-- [PostgreSQL](https://www.postgresql.org/download/)
-
-### Passo a Passo
-
-1. **Clone o repositório:**
-   ```bash
-   git clone https://github.com/seu-usuario/FullStackTDE.git
-   ```
-
-2. **Acesse a pasta do projeto:**
-   ```bash
-   cd FullStackTDE
-   ```
-
-3. **Configure o Banco de Dados:**
-   Crie um banco de dados PostgreSQL e atualize o arquivo `src/main/resources/application.properties` (se necessário) com suas credenciais:
-   ```properties
-   spring.datasource.url=jdbc:postgresql://localhost:5432/nome_do_seu_banco
-   spring.datasource.username=seu_usuario
-   spring.datasource.password=sua_senha
-   ```
-
-4. **Baixe as dependências e compile o projeto:**
-   ```bash
-   ./mvnw clean install
-   ```
-
-5. **Inicie o servidor Spring Boot:**
-   ```bash
-   ./mvnw spring-boot:run
-   ```
-
-O servidor será iniciado por padrão na porta `8080`. Você pode acessar a raiz do projeto em `http://localhost:8080`.
-
----
-
-## 📚 Documentação da API (Swagger)
-
-A API possui documentação automática gerada pelo **Springdoc OpenAPI**.
-Com o servidor rodando, você pode acessar a interface interativa do Swagger UI e testar todos os endpoints diretamente pelo navegador:
-
-📍 **Acesse:** `http://localhost:8080/swagger-ui/index.html` (ou a porta configurada)
-
-> **Dica:** Para endpoints que exigem autenticação, faça o login no endpoint `/auth/login`, copie o token gerado e utilize o botão "Authorize" no Swagger para habilitar as requisições autenticadas.
-
----
-
-## 🏗️ Estrutura do Projeto
-
-A arquitetura do projeto segue o padrão clássico em camadas do Spring Boot:
-
-```
-src/main/java/com/unifan/FullStackTDE/
- ├── controller/       # Endpoints REST (Recebem requisições)
- ├── service/          # Regras de Negócio e Lógica principal
- ├── repository/       # Interfaces JPA (Acesso ao Banco de Dados)
- ├── model/            # Entidades JPA mapeadas para tabelas
- │   └── enums/        # Enumerações (Tipos de Questões, Roles, etc)
- ├── dto/              # Objetos de Transferência de Dados (Inputs e Responses)
- └── security/         # Configurações de Segurança, Filtros JWT e Auth
+```text
+back-end/src/main/java/com/unifan/FullStackTDE/
+├── config/          # Seeders iniciais (RoleDataSeeder, etc.) e configurações (S3/CORS)
+├── controller/      # 14 controllers REST (Auth, Coordinator, Course, Exam, Goal, Invite, Media, Notification, Question, QuestionTemplate, Subject, Subtopic, Topic, User)
+├── dto/             # DTOs de entrada e resposta com Jakarta Validation
+├── model/           # Entidades JPA e enums (UserRole, ClassFormat, Shift, ExamType, QuestionType, etc.)
+├── repository/      # Repositórios Spring Data JPA
+├── security/        # SecurityConfigurations, SecurityFilter e TokenService (JWT)
+└── service/         # Regras de negócio, refresh tokens e integração S3
 ```
 
 ---
 
+## Como Executar
 
+### Via Docker Compose (Recomendado)
+
+A partir da pasta `infra/` na raiz do repositório:
+
+```bash
+cd infra
+docker compose up -d
+```
+
+O container `dev-backend` sobe automaticamente conectado ao PostgreSQL (`dev-postgres`) e ao bucket RustFS (`dev-bucket`).
+
+### Execução Local (Maven)
+
+1. Certifique-se de ter **Java 21** e um **PostgreSQL 16** com o banco `FullStackTDE` criado (credenciais configuradas em `src/main/resources/application.properties` ou via variáveis de ambiente).
+2. Execute:
+
+```bash
+./mvnw spring-boot:run
+```
+
+A API ficará disponível em `http://localhost:8080` e o Swagger UI em `http://localhost:8080/swagger-ui/index.html`.
+
+---
+
+## Coleção Postman e Testes
+
+- Coleção de referência disponível em [FullStackTDE_Collection.json](FullStackTDE_Collection.json).
+- Para rodar os testes:
+
+```bash
+./mvnw test
+```
